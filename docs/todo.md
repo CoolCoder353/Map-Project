@@ -34,10 +34,12 @@ Warnings are spoken and shown on the phone and in the car alike.
 
 - **Today:** none are shown or warned about.
 - **Where:** start with the cameras OpenStreetMap maps (`highway=speed_camera`, `enforcement`
-  relations), extracted with item one. Queensland publishes its camera sites too (the mobile list on
-  data.qld.gov.au, CC BY 4.0, quarterly); importing it is an outside download, so it needs the
-  owner's OK first, as the speed sign survey did.
-- **Size:** small with OSM alone, medium with Queensland's list. Server, phone, car.
+  relations), extracted with item one, then add Queensland's own camera sites (the mobile list on
+  data.qld.gov.au, CC BY 4.0, updated quarterly). The owner agreed to that download on 2026-12-06.
+  Like G-NAF and the speed sign survey, it is fetched only when map data is built, never while the
+  app is used, and the map's credits name it. When it ships, add it to the outside downloads in
+  architecture.md's "one rule" and to the credits on the privacy page.
+- **Size:** medium. Server, phone, car.
 
 ### Add a stop during a trip
 
