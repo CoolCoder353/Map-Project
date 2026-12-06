@@ -6,6 +6,7 @@ import {
   hazardWarning,
   hazardsAlongRoute,
   isHazardKind,
+  isSpokenHazard,
 } from '../src/hazards.js';
 
 // A straight road heading east, a point every 100 m for 2 km.
@@ -124,12 +125,31 @@ describe('hazards along a route', () => {
     expect(found).toEqual([{ index: 0, kind: 'curve', kmh: 65 }]);
   });
 
+  it('finds a mobile camera site where the route turns onto its road, a road in several ways being one', () => {
+    const found = hazardsAlongRoute({
+      coords,
+      points: [],
+      wayRuns: [
+        [0, 4, 1],
+        [4, 8, 2],
+        [8, 12, 3],
+        [12, 20, 4],
+      ],
+      wayHazards: (id) => (id === 2 || id === 3 ? [{ kind: 'mobile_camera' }] : []),
+    });
+    expect(found).toEqual([{ index: 4, kind: 'mobile_camera' }]);
+  });
+
   it('says what each is', () => {
     expect(hazardWarning({ kind: 'level_crossing' })).toBe('Level crossing ahead');
     expect(hazardWarning({ kind: 'curve', kmh: 45 })).toBe('Curve ahead, advised 45');
     expect(hazardWarning({ kind: 'curve' })).toBe('Curve ahead');
     expect(hazardName({ kind: 'one_lane_bridge' })).toBe('One-lane bridge');
     expect(hazardName({ kind: 'red_light_camera' })).toBe('Red-light camera');
+    expect(hazardName({ kind: 'mobile_camera' })).toBe('Mobile camera site');
+    // A camera van is usually not there: shown, not said.
+    expect(isSpokenHazard('mobile_camera')).toBe(false);
+    expect(isSpokenHazard('speed_camera')).toBe(true);
     expect(isHazardKind('ford')).toBe(true);
     expect(isHazardKind('volcano')).toBe(false);
   });

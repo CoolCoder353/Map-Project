@@ -9,8 +9,9 @@ it disagrees with this page, this page is right.
 
 **The one rule:** everything runs on one server. Routing, tiles and search never call an outside
 service. The only outside downloads are public data the map is built from, fetched when map data
-is built and never while the app is used: the OpenStreetMap extract and the national address file
-(G-NAF) in the monthly refresh, and Queensland's speed sign survey, imported once.
+is built and never while the app is used: the OpenStreetMap extract, the national address file
+(G-NAF) and Queensland Police's mobile speed camera sites in the monthly refresh, and Queensland's
+speed sign survey, imported once.
 
 ## Components
 
@@ -162,13 +163,15 @@ routes; nothing user-facing shows them.
 - **What to warn of** (`packages/shared/src/hazards.ts`, `hazardsAlongRoute`): driving routes get
   `hazards` from `road_hazards` (points: level crossings, speed humps, fords, floodways, speed and
   red-light cameras) and `way_hazards` (whole roads: fords, floodways, one-lane bridges, curves with
-  an advised speed), all from OpenStreetMap. A point counts within 12 m of the route (a camera
+  an advised speed), from OpenStreetMap, and roads with a Queensland mobile speed camera site
+  (`mobile_camera`, also in `way_hazards`). A point counts within 12 m of the route (a camera
   within 30 m, and only facing the way the route goes), except a crossing, hump or ford beside a
   bridge or tunnel, which the route passes over or under. A road's hazard starts where the route
   joins it, and a road in several ways is one. A curve counts only where it's advised below the
   limit there, and a cluster of one kind (a street of humps) is one.
 - **Turn-by-turn warnings** (`packages/nav/src/engine.ts`): driving, each hazard is said once
-  ("Level crossing ahead", "Curve ahead, advised 45"), 12 s before it at the speed going and never
+  ("Level crossing ahead", "Curve ahead, advised 45"; a mobile camera site is only shown, since a
+  van is usually not there), 12 s before it at the speed going and never
   closer than 150 m, and so is a signposted limit about to drop ("Speed limit drops to 60 ahead").
   A new route doesn't say again what has been said. Warnings are spoken after whatever is being
   said rather than cutting it off. Once warned of, the nearest is shown until passed: a yellow plate
@@ -212,9 +215,16 @@ URLs.
 
 `apps/worker/src/pipeline/refresh.ts`: download the extract → G-NAF (`gnaf`: asks data.gov.au for
 the current release and downloads its zip, 1.9 GB, only when it is newer than the one in
-`gnaf/`; releases are quarterly) → GraphHopper graph → tiles → places → swap all three in. The places step also extracts traffic lights, speed-limit rules, lane
+`gnaf/`; releases are quarterly) → camera sites (`cameras`: Queensland Police's mobile speed
+camera and trailer site lists, two small CSVs, downloaded every refresh into `cameras/`, all or
+none; if data.qld.gov.au can't be reached the last ones are kept, and with none the build goes on
+without them) → GraphHopper graph → tiles → places → swap all three in. The places step also extracts traffic lights, speed-limit rules, lane
 markings and what to warn drivers of (`osm-roads.ts`) into `traffic_signals`, `way_speed_rules`,
-`way_lanes`, `road_hazards` and `way_hazards`, swapped in the same way. Live data is untouched until every step succeeds. Needs about 16 GB of RAM,
+`way_lanes`, `road_hazards` and `way_hazards`, swapped in the same way. Each camera site is a road
+and a suburb with no position ("Gympie Rd, Kedron"; `qld-cameras.ts`): the roads filter also keeps
+ways with the sites' road names, spelled out ("Gympie Road"), and a way is a site's when it has
+one of them and it or a point 30 m to either side is in the site's suburb, since roads often are
+a suburb's edge. The log says how many sites were found on the map and names some that weren't. Live data is untouched until every step succeeds. Needs about 16 GB of RAM,
 so a small server gets its data built elsewhere ([deploy-small-server.md](deploy-small-server.md)).
 
 ### Admin and monitoring

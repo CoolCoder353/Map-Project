@@ -67,9 +67,10 @@ describe('routes and what the map knows about their roads', () => {
          ('n3', 150, -30, 'ford', NULL)`,
       [...crossing, ...camera],
     );
-    await t.db.query(`INSERT INTO way_hazards (way_id, kind, kmh) VALUES (501, 'one_lane_bridge', NULL), (999, 'ford', NULL)`);
+    await t.db.query(`INSERT INTO way_hazards (way_id, kind, kmh) VALUES (501, 'one_lane_bridge', NULL), (501, 'mobile_camera', NULL), (999, 'ford', NULL)`);
     const route = await routing.fastestRoute(deps(), u.id, { from, to, mode: 'car', via: [] });
     expect(route.hazards).toEqual([
+      { index: 0, kind: 'mobile_camera' },
       { index: 0, kind: 'one_lane_bridge' },
       { index: 10, kind: 'level_crossing' },
       { index: 20, kind: 'speed_camera' },

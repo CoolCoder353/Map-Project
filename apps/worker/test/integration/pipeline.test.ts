@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminService, opsService, placeService } from '@wayfinder/core';
 import { importPlacesFromGeoJsonSeq } from '../../src/pipeline/import-places.js';
+import { loadBoundaries } from '../../src/pipeline/boundaries.js';
 import { importRoadFacts } from '../../src/pipeline/osm-roads.js';
+import { CameraSites, siteFromListing } from '../../src/pipeline/qld-cameras.js';
 import { downloadSpeedSigns } from '../../src/pipeline/speed-signs.js';
 import { type RunCommand, runOsmRefresh } from '../../src/pipeline/refresh.js';
 import { type TestDb, createTestDb } from '../../../../packages/core/test/helpers/db.js';
@@ -258,6 +260,108 @@ describe('OSM refresh orchestration', () => {
     expect((await addresses()).map((r) => r.id)).toEqual(['n11']);
   });
 
+  it('downloads Queensland’s camera sites each refresh, all or none, and matches them to roads', async () => {
+    const dataDir = join(dir, 'data-cameras');
+    const commands: string[] = [];
+    const filters: string[][] = [];
+    const listingUrl = 'https://data.example.test/api/3/action/package_show?id=active-mobile-speed-camera-sites';
+    let listing: object | null = {
+      result: {
+        resources: [
+          { format: 'CSV', name: 'Active mobile speed camera sites', url: 'https://data.example.test/mobile.csv' },
+          { format: 'CSV', name: 'Road Safety Camera Trailer Sites', url: 'https://data.example.test/trailer.csv' },
+        ],
+      },
+    };
+    let mobile = 'Site Number,Site Type,Site Status,Primary Descriptor\n1,Primary,Active,"Monaro St, Queanbeyan"\n';
+    let trailerUp = true;
+    const fake: RunCommand = async (cmd, args) => {
+      const out = args[args.indexOf('-o') + 1]!;
+      if (cmd === 'curl') {
+        const url = args.at(-1)!;
+        commands.push(`curl ${url}`);
+        if (url === listingUrl) {
+          if (!listing) throw new Error('curl exited with code 22');
+          await writeFile(out, JSON.stringify(listing));
+        } else if (url.endsWith('mobile.csv')) await writeFile(out, mobile);
+        else if (trailerUp) await writeFile(out, 'Site Code,Location Name,Status Description\nT1,"Edge Rd, Queanbeyan",Parked\n');
+        else throw new Error('curl exited with code 56');
+      }
+      if (cmd === 'osmium' && args[0] === 'tags-filter' && out.includes('roads')) filters.push(args.filter((a) => a.startsWith('w/name=')));
+      if (cmd === 'osmium' && args[0] === 'export') {
+        const roads = seq([feature('w41', { highway: 'residential', name: 'Monaro Street' }, [[149.23, -35.35], [149.231, -35.35]], 'LineString')]);
+        await writeFile(out, out.includes('boundaries') ? BOUNDARIES : out.includes('roads') ? roads : PLACES);
+      }
+    };
+    const cfg = {
+      dataDir, pbfUrl: 'https://example.test/au.osm.pbf', graphhopperJar: 'gh.jar', graphhopperConfig: 'c.yml', graphhopperHeap: '1g', planetilerJar: 'p.jar', planetilerHeap: '1g',
+      camerasDatasetUrl: listingUrl, skip: ['download', 'gnaf', 'graph', 'tiles'],
+    };
+    const refresh = async (c = cfg) => {
+      commands.length = 0;
+      filters.length = 0;
+      const runId = await opsService.createPipelineRun(t.db, 'osm_refresh', null);
+      await runOsmRefresh(t.db, runId, c, fake);
+      return (await opsService.listPipelineRuns(t.db)).find((r) => r.id === runId)!.logTail;
+    };
+    const cameraRoads = async () => (await t.db.query("SELECT way_id::text FROM way_hazards WHERE kind = 'mobile_camera' ORDER BY way_id")).rows.map((r) => r.way_id);
+
+    const first = await refresh();
+    expect(commands).toEqual([`curl ${listingUrl}`, 'curl https://data.example.test/mobile.csv', 'curl https://data.example.test/trailer.csv']);
+    expect(first).toContain('camera sites: Road Safety Camera Trailer Sites');
+    expect(filters).toEqual([['w/name=Monaro Street']]); // the parked trailer site isn't asked for
+    expect(await cameraRoads()).toEqual(['41']);
+    expect(first).toContain('mobile camera sites: 1 of 1 found on the map, on 1 roads');
+
+    // Next quarter the mobile list has moved on, but the trailer list won't download: last quarter's stay.
+    mobile = 'Site Number,Site Type,Site Status,Primary Descriptor\n1,Primary,Parked,"Monaro St, Queanbeyan"\n';
+    trailerUp = false;
+    expect(await refresh()).toContain("couldn't download Queensland's camera sites (curl exited with code 56); keeping the ones already downloaded");
+    expect(await cameraRoads()).toEqual(['41']);
+
+    // data.qld.gov.au down: the same.
+    listing = null;
+    expect(await refresh()).toContain('keeping the ones already downloaded');
+    expect(await cameraRoads()).toEqual(['41']);
+
+    // Both download: the new lists replace the old, and the parked site is no longer shown.
+    listing = { result: { resources: [{ format: 'CSV', name: 'Active mobile speed camera sites', url: 'https://data.example.test/mobile.csv' }] } };
+    await refresh();
+    expect(filters).toEqual([[]]);
+    expect(await cameraRoads()).toEqual([]);
+
+    // Only the places step: the lists already here are used, and nothing is downloaded.
+    mobile = 'Site Number,Site Type,Site Status,Primary Descriptor\n1,Primary,Active,"Monaro St, Queanbeyan"\n';
+    await refresh();
+    await refresh({ ...cfg, skip: [...cfg.skip, 'cameras'] });
+    expect(commands).toEqual([]);
+    expect(await cameraRoads()).toEqual(['41']);
+
+    // Switched off: nothing downloaded, and no sites.
+    expect(await refresh({ ...cfg, camerasDatasetUrl: '' })).toContain('Queensland camera sites are switched off');
+    expect(commands).toEqual([]);
+    expect(filters).toEqual([[]]);
+    expect(await cameraRoads()).toEqual([]);
+  });
+
+  it('builds without camera sites when none have ever downloaded', async () => {
+    const dataDir = join(dir, 'data-cameras-none');
+    const fake: RunCommand = async (cmd, args) => {
+      if (cmd === 'curl') throw new Error('curl exited with code 6');
+      if (cmd === 'osmium' && args[0] === 'export') {
+        const out = args[args.indexOf('-o') + 1]!;
+        await writeFile(out, out.includes('boundaries') ? BOUNDARIES : out.includes('roads') ? ROADS : PLACES);
+      }
+    };
+    const runId = await opsService.createPipelineRun(t.db, 'osm_refresh', null);
+    const cfg = { dataDir, pbfUrl: 'x', graphhopperJar: 'a', graphhopperConfig: 'b', graphhopperHeap: '1g', planetilerJar: 'p', planetilerHeap: '1g', camerasDatasetUrl: 'https://data.example.test/x', skip: ['download', 'graph', 'tiles'] };
+    await runOsmRefresh(t.db, runId, cfg, fake);
+    const run = (await opsService.listPipelineRuns(t.db)).find((r) => r.id === runId)!;
+    expect(run.status).toBe('succeeded');
+    expect(run.logTail).toContain("couldn't download Queensland's camera sites (curl exited with code 6); routes will show only the cameras OpenStreetMap has");
+    expect(run.logTail).toContain('no Queensland camera sites here (run the cameras step)');
+  });
+
   it('fails the run when G-NAF is wanted, none is here and the release cannot be found', async () => {
     const dataDir = join(dir, 'data-gnaf-none');
     const runId = await opsService.createPipelineRun(t.db, 'osm_refresh', null);
@@ -343,7 +447,7 @@ describe('road facts import', () => {
         feature('w10', { highway: 'secondary', bridge: 'yes', lanes: '1', 'maxspeed:advisory': '35' }, [[153.0, -27.44], [153.01, -27.44]], 'LineString'),
       ]) + 'not json\n\n',
     );
-    const counts = { signals: 2, rules: 2, lanes: 1, hazards: 2, wayHazards: 2 };
+    const counts = { signals: 2, rules: 2, lanes: 1, hazards: 2, wayHazards: 2, cameraRoads: 0 };
     expect(await importRoadFacts(t.db, file)).toEqual(counts);
     expect(await importRoadFacts(t.db, file)).toEqual(counts);
     expect((await t.db.query('SELECT id, kind, bearing FROM road_hazards ORDER BY id')).rows).toEqual([
@@ -371,6 +475,41 @@ describe('road facts import', () => {
     // The point index is still there under its usual name, for the lookups routes make.
     const idx = (await t.db.query("SELECT indexname FROM pg_indexes WHERE tablename = 'traffic_signals' ORDER BY indexname")).rows.map((r) => r.indexname);
     expect(idx).toEqual(['traffic_signals_pkey', 'traffic_signals_point_idx']);
+  });
+});
+
+describe('mobile camera sites', () => {
+  it('go into way_hazards with the roads they name, in their suburb, at every import', async () => {
+    const boundariesFile = join(dir, 'camera-boundaries.geojsonseq');
+    await writeFile(boundariesFile, BOUNDARIES);
+    const boundaries = await loadBoundaries(boundariesFile);
+    const file = join(dir, 'camera-roads.geojsonseq');
+    await writeFile(
+      file,
+      seq([
+        feature('w31', { highway: 'primary', name: 'Monaro Street' }, [[149.23, -35.35], [149.231, -35.35]], 'LineString'),
+        feature('w32', { highway: 'primary', name: 'Monaro Street', ford: 'yes' }, [[149.231, -35.35], [149.232, -35.35]], 'LineString'),
+        // The same name 30 km off, in no suburb the list names.
+        feature('w33', { highway: 'primary', name: 'Monaro Street' }, [[149.6, -35.5], [149.601, -35.5]], 'LineString'),
+        feature('w34', { highway: 'footway', name: 'Monaro Street' }, [[149.23, -35.351], [149.231, -35.351]], 'LineString'),
+      ]),
+    );
+    const cameras = new CameraSites([siteFromListing('S1', 'Monaro St, Queanbeyan')!, siteFromListing('S2', 'Lost Rd, Queanbeyan')!]);
+    const lines: string[] = [];
+    const counts = { signals: 0, rules: 0, lanes: 0, hazards: 0, wayHazards: 3, cameraRoads: 2 };
+    expect(await importRoadFacts(t.db, file, (m) => lines.push(m), boundaries, cameras)).toEqual(counts);
+    // Again, into the table the last import swapped in.
+    expect(await importRoadFacts(t.db, file, (m) => lines.push(m), boundaries, cameras)).toEqual(counts);
+    expect((await t.db.query('SELECT way_id::text, kind FROM way_hazards ORDER BY way_id, kind')).rows).toEqual([
+      { way_id: '31', kind: 'mobile_camera' },
+      { way_id: '32', kind: 'ford' },
+      { way_id: '32', kind: 'mobile_camera' },
+    ]);
+    expect(lines).toContain('mobile camera sites: 1 of 2 found on the map, on 2 roads');
+    expect(lines).toContain('not found, for example: Lost Rd, Queanbeyan');
+    // Without the sites, none.
+    await importRoadFacts(t.db, file, () => undefined, boundaries);
+    expect((await t.db.query("SELECT count(*)::int AS n FROM way_hazards WHERE kind = 'mobile_camera'")).rows).toEqual([{ n: 0 }]);
   });
 });
 

@@ -268,6 +268,18 @@ Checked by Jest with the map and the phone's services faked; these need a phone 
 
 ## Open / manual
 
+- **Queensland's mobile speed camera sites (2026-12-07; not deployed, not in an APK yet).**
+  Checked by tests, and against the real lists: on 2026-12-07 they held 3,068 active mobile sites
+  and 54 active trailer sites (another 609 parked, left out), each a road and a suburb with no
+  position. Of the 3,122, 2,987 have a street of that name in that suburb in the live server's
+  search data and 3,086 have the name somewhere in Queensland (dashes ignored; read-only, from
+  `places`), so most should be found; the rest are spelled differently ("Seaworld Dr" for Sea World
+  Drive, "Hemmant and Tingalpa Rd"). Needs migration 016 and a refresh with the `cameras` and
+  `places` steps. To check: the refresh log's "mobile camera sites: N of 3122 found on the map" and
+  its examples of ones not found; on a device, "Mobile camera site" on the yellow plate as a route
+  turns onto, say, Gympie Road in Kedron, with nothing said. The credit is in the map's credits and
+  on `/privacy`.
+
 - **Warnings about the road ahead, "limit drops ahead" and one over-the-limit chime (2026-12-06; not deployed, not in an APK yet).**
   Checked by tests only, with made-up routes and tags. Needs migration 015 and a places refresh
   (the road facts step) before any route has `hazards`; until then routes are as before and only
@@ -278,7 +290,8 @@ Checked by Jest with the map and the phone's services faked; these need a phone 
   on the phone and above the car's speed, a curve's advised speed, the chime once on going over
   (through the car's speakers on Android Auto) and not at all with it switched off. Whether OSM's
   `maxspeed:advisory` and `lanes=1` bridges are mapped widely enough in Queensland to be worth
-  having is unknown until the refresh.
+  having is unknown until the refresh. Until 2026-12-07 `deploy-small.sh places` didn't copy
+  `road_hazards` or `way_hazards`, so the small server would have had none; it does now.
 - **Street addresses from G-NAF (2026-11-15; deployed 2026-11-16).** The `gnaf` and `places` steps run from the worker image against a copy of the Queensland build database, with the real August 2026 release: the release found on data.gov.au and the zip already there reused; 2,070,034 addresses in, 673,874 OpenStreetMap copies dropped, 2,325,579 places. Read-only searches from Cleveland: "12 Wellington St, Cleveland QLD 4163" finds the address (the street only, before); "3/27 Whitby Place, Thornlands" and the misspelt "27 whitby plce" find 27 Whitby Place; "pharmcy", "bunings" and "clevland libary" find what they did before, in 95–135 ms. On the live server the next day `deploy-small.sh places` took 65 s and the same kinds of search answer in 95–160 ms (see [deploy-small-server.md](deploy-small-server.md#what-is-deployed-now)). Not checked: a national import (only Queensland was run).
 - **Lanes, surveyed speed signs, limits to check and business details (2026-11-13, deployed 2026-11-13 as `3fff424`; app 0.7.2 on internal testing).**
   Checked by tests, and read-only on the live server (see deploy-small-server.md): lanes on 14 turns

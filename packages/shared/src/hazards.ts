@@ -1,7 +1,8 @@
 /**
  * Things on the road ahead worth a warning: level crossings, speed humps, fords and floodways,
- * one-lane bridges, curves with an advised speed, and speed and red-light cameras. The server finds
- * the ones on each route from the map data; the turn-by-turn engine warns of each as it nears.
+ * one-lane bridges, curves with an advised speed, speed and red-light cameras, and roads where
+ * Queensland's police may set up a mobile speed camera. The server finds the ones on each route from
+ * the map data; the turn-by-turn engine warns of each as it nears.
  */
 import { type LngLat, bearingDeg } from './geo.js';
 import { cumulativeM, matchToRoute } from './road-facts.js';
@@ -15,11 +16,18 @@ export const HAZARD_KINDS = [
   'curve',
   'speed_camera',
   'red_light_camera',
+  'mobile_camera',
 ] as const;
 export type HazardKind = (typeof HAZARD_KINDS)[number];
 
 export const isHazardKind = (kind: string): kind is HazardKind =>
   (HAZARD_KINDS as readonly string[]).includes(kind);
+
+/**
+ * Whether a hazard is said aloud as well as shown. A mobile camera site is a road where a camera van
+ * may park, usually not there, and Brisbane has dozens: shown, never spoken.
+ */
+export const isSpokenHazard = (kind: HazardKind): boolean => kind !== 'mobile_camera';
 
 /** A hazard mapped at a point: a crossing, hump, ford or camera. */
 export interface MappedHazard {
@@ -32,7 +40,10 @@ export interface MappedHazard {
   bearing?: number | null;
 }
 
-/** A hazard along a whole road: a ford or floodway, a one-lane bridge, a curve with an advised speed. */
+/**
+ * A hazard along a whole road: a ford or floodway, a one-lane bridge, a curve with an advised speed,
+ * a stretch of road with a mobile camera site.
+ */
 export interface WayHazard {
   kind: HazardKind;
   /** A curve's advised speed. */
@@ -65,6 +76,7 @@ export const HAZARD_GROUP_M: Record<HazardKind, number> = {
   curve: 300,
   speed_camera: 100,
   red_light_camera: 100,
+  mobile_camera: 500,
 };
 
 const angleBetween = (a: number, b: number) => {
@@ -177,6 +189,8 @@ export function hazardName(h: { kind: HazardKind; kmh?: number | null }): string
       return 'Speed camera';
     case 'red_light_camera':
       return 'Red-light camera';
+    case 'mobile_camera':
+      return 'Mobile camera site';
   }
 }
 

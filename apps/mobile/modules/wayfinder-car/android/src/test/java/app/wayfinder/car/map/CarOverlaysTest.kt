@@ -59,6 +59,7 @@ class CarOverlaysTest {
     assertEquals(listOf("Ford"), AheadView.wrap(" Ford ", 3, fits))
     assertEquals(listOf("Curve,", "advised", "45"), AheadView.wrap("Curve, advised 45", 3, fits))
     assertEquals(listOf("Limit", "drops to", "60"), AheadView.wrap("Limit drops to 60", 3, fits))
+    assertEquals(listOf("Mobile", "camera", "site"), AheadView.wrap("Mobile camera site", 3, fits))
     // Too long for the plate: the last line says there was more.
     assertEquals(listOf("a b c d", "e f g h", "i j k l…"), AheadView.wrap("a b c d e f g h i j k l m n o", 3, { it.length <= 7 }))
   }

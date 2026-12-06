@@ -4,6 +4,7 @@ import type { HazardKind, SignalKind } from '@wayfinder/shared';
 import { type Db, withTransaction } from '@wayfinder/core';
 import type { BoundaryIndex } from './boundaries.js';
 import { type GeoJsonFeature, representativePoint } from './osm-places.js';
+import type { CameraSites } from './qld-cameras.js';
 
 /**
  * What osmium keeps for road facts: traffic lights, ways with limits a graph can't hold, lanes, and
@@ -176,7 +177,7 @@ export function featureToHazardPoint(f: GeoJsonFeature): HazardPointRecord | nul
   return { id: `n${id}`, lon, lat, kind, bearing: camera ? bearingOf(str(t, 'direction')) : null };
 }
 
-/** Roads a car drives on, for bridges: not paths, tracks for walkers or railways. */
+/** Roads a car drives on, for bridges and camera sites: not paths, tracks for walkers or railways. */
 const ROADS = new Set([
   'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'service', 'track', 'living_street',
   'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link',
@@ -200,14 +201,27 @@ export function featureToWayHazards(f: GeoJsonFeature): WayHazardRecord[] {
   return out;
 }
 
+/** The mobile camera sites a road is one of (see qld-cameras.ts). */
+export function wayCameraSites(f: GeoJsonFeature, cameras: CameraSites, boundaries: BoundaryIndex): string[] {
+  const t = f.properties;
+  if (osmId(f, 'w') === null || !ROADS.has(str(t, 'highway') ?? '')) return [];
+  const g = f.geometry;
+  const lines =
+    g?.type === 'LineString' ? [g.coordinates as Array<[number, number]>] : g?.type === 'MultiLineString' ? (g.coordinates as Array<Array<[number, number]>>) : [];
+  const names = [str(t, 'name'), str(t, 'alt_name'), str(t, 'official_name')];
+  return [...new Set(lines.flatMap((line) => cameras.matchWay(names, line, boundaries)))];
+}
+
 const BATCH = 5000;
 
-/** The tables a road facts import replaces together. */
-const TABLES = ['traffic_signals', 'way_speed_rules', 'way_lanes', 'road_hazards', 'way_hazards'] as const;
+/** The tables a road facts import replaces together; `deploy-small.sh places` copies each of them. */
+export const ROAD_FACTS_TABLES = ['traffic_signals', 'way_speed_rules', 'way_lanes', 'road_hazards', 'way_hazards'] as const;
+const TABLES = ROAD_FACTS_TABLES;
 
 /**
  * Load an `osmium export -f geojsonseq` file of the road filters into staging tables, then swap them
  * in for `traffic_signals`, `way_speed_rules`, `way_lanes`, `road_hazards` and `way_hazards` together.
+ * With camera sites (and the roads they name in the file), their roads go into `way_hazards` too.
  * Returns how many of each were imported.
  */
 export async function importRoadFacts(
@@ -215,7 +229,8 @@ export async function importRoadFacts(
   path: string,
   log: (m: string) => void = () => undefined,
   boundaries: BoundaryIndex | null = null,
-): Promise<{ signals: number; rules: number; lanes: number; hazards: number; wayHazards: number }> {
+  cameras: CameraSites | null = null,
+): Promise<{ signals: number; rules: number; lanes: number; hazards: number; wayHazards: number; cameraRoads: number }> {
   for (const table of TABLES) {
     await db.query(`DROP TABLE IF EXISTS ${table}_staging`);
     await db.query(`CREATE TABLE ${table}_staging (LIKE ${table} INCLUDING ALL)`);
@@ -226,7 +241,8 @@ export async function importRoadFacts(
   let lanes: WayLanesRecord[] = [];
   let hazards: HazardPointRecord[] = [];
   let wayHazards: WayHazardRecord[] = [];
-  const counts = { signals: 0, rules: 0, lanes: 0, hazards: 0, wayHazards: 0 };
+  const counts = { signals: 0, rules: 0, lanes: 0, hazards: 0, wayHazards: 0, cameraRoads: 0 };
+  const sitesFound = new Set<string>();
   const flush = async () => {
     if (signals.length) {
       await db.query(
@@ -300,6 +316,14 @@ export async function importRoadFacts(
     const hazard = featureToHazardPoint(f);
     if (hazard) hazards.push(hazard);
     wayHazards.push(...featureToWayHazards(f));
+    if (cameras && boundaries) {
+      const sites = wayCameraSites(f, cameras, boundaries);
+      if (sites.length) {
+        wayHazards.push({ wayId: osmId(f, 'w')!, kind: 'mobile_camera', kmh: null });
+        counts.cameraRoads++;
+        for (const id of sites) sitesFound.add(id);
+      }
+    }
     if (signals.length + rules.length + lanes.length + hazards.length + wayHazards.length >= BATCH) await flush();
   }
   await flush();
@@ -321,5 +345,10 @@ export async function importRoadFacts(
     `road facts import complete: ${counts.signals} traffic lights, ${counts.rules} roads with limit rules, ${counts.lanes} roads with lanes, ` +
       `${counts.hazards} hazards at points and ${counts.wayHazards} along roads`,
   );
+  if (cameras) {
+    const missing = cameras.sites.filter((s) => !sitesFound.has(s.id));
+    log(`mobile camera sites: ${sitesFound.size} of ${cameras.sites.length} found on the map, on ${counts.cameraRoads} roads`);
+    if (missing.length) log(`not found, for example: ${missing.slice(0, 10).map((s) => s.descriptor).join('; ')}`);
+  }
   return counts;
 }

@@ -75,7 +75,7 @@ describe('vector tiles from a gzip-compressed archive', () => {
     expect(tj).toMatchObject({ minzoom: 0, maxzoom: 0 });
     // The map's credits include the surveyed speed signs routes use and the addresses search uses.
     expect(tj.attribution).toMatch(
-      /OpenStreetMap contributors · Some speed limits © State of Queensland \(Transport and Main Roads\), CC BY 4\.0 · Incorporates or developed using G-NAF © Geoscape Australia licensed by the Commonwealth of Australia under the Open Geo-coded National Address File \(G-NAF\) End User Licence Agreement$/,
+      /OpenStreetMap contributors · Some speed limits © State of Queensland \(Transport and Main Roads\), CC BY 4\.0 · Mobile speed camera sites © State of Queensland \(Queensland Police Service\), CC BY 4\.0 · Incorporates or developed using G-NAF © Geoscape Australia licensed by the Commonwealth of Australia under the Open Geo-coded National Address File \(G-NAF\) End User Licence Agreement$/,
     );
   });
 });

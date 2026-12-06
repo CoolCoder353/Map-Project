@@ -60,11 +60,11 @@ docker run -d --name wf-qld-db --network wayfinder_default -e POSTGRES_USER=wayf
 docker run --rm --network wayfinder_default -e DATABASE_URL=postgres://wayfinder:qld-build-only@wf-qld-db:5432/wayfinder \
   -e JWT_SECRET=build-only-build-only-build-only-0000 wayfinder-api node dist/cli.js migrate
 
-# 3. G-NAF, graph, tiles and places (~15 min; gnaf downloads 1.9 GB when there is a newer release)
+# 3. G-NAF, camera sites, graph, tiles and places (~15 min; gnaf downloads 1.9 GB when there is a newer release)
 docker run --rm --network wayfinder_default -v wayfinder_qlddata:/data \
   -e DATABASE_URL=postgres://wayfinder:qld-build-only@wf-qld-db:5432/wayfinder -e DATA_DIR=/data \
   -e GNAF_STATES=QLD \
-  -e GRAPHHOPPER_IMPORT_HEAP=8g -e PLANETILER_HEAP=6g wayfinder-worker node dist/refresh-cli.js gnaf graph tiles places
+  -e GRAPHHOPPER_IMPORT_HEAP=8g -e PLANETILER_HEAP=6g wayfinder-worker node dist/refresh-cli.js gnaf cameras graph tiles places
 ```
 
 `GNAF_STATES` keeps the national address file to the state the extract covers (for another state, its abbreviation: `NSW`, `VIC`, …). With Queensland's addresses the database is about 1.1 GB rather than 0.4 GB.
@@ -78,7 +78,7 @@ The build database (`wf-qld-db`) must be running for the `places` step: `docker 
 ```bash
 infra/scripts/deploy-small.sh images   # builds and loads api, worker (slim), web, graphhopper
 infra/scripts/deploy-small.sh data     # graph + tiles; swapped in beside the live data, then GraphHopper restarts
-infra/scripts/deploy-small.sh places   # search data, traffic lights, speed-limit rules + data date (needs the server stack running)
+infra/scripts/deploy-small.sh places   # search data, traffic lights, speed-limit rules, lanes, warnings and camera sites + data date (needs the server stack running)
 ```
 
 Each step checks free disk space on the server first. Configuration (compose files, Caddyfile, GraphHopper config) comes from the server's git checkout, `/opt/wayfinder`, so bring it up to date too. If the commits are on GitHub:

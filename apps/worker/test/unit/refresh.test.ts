@@ -3,9 +3,10 @@ import { runCommand, stepsToSkip } from '../../src/pipeline/refresh.js';
 
 describe('choosing refresh steps', () => {
   it('runs only the named steps', () => {
-    expect(stepsToSkip(['places'], '')).toEqual(['download', 'gnaf', 'graph', 'tiles']);
-    expect(stepsToSkip(['graph', 'tiles'], 'places')).toEqual(['download', 'gnaf', 'places']);
-    expect(stepsToSkip(['gnaf', 'places'], '')).toEqual(['download', 'graph', 'tiles']);
+    expect(stepsToSkip(['places'], '')).toEqual(['download', 'gnaf', 'cameras', 'graph', 'tiles']);
+    expect(stepsToSkip(['graph', 'tiles'], 'places')).toEqual(['download', 'gnaf', 'cameras', 'places']);
+    expect(stepsToSkip(['gnaf', 'places'], '')).toEqual(['download', 'cameras', 'graph', 'tiles']);
+    expect(stepsToSkip(['cameras', 'places'], '')).toEqual(['download', 'gnaf', 'graph', 'tiles']);
   });
 
   it('falls back to OSM_REFRESH_SKIP with no names', () => {
@@ -14,7 +15,7 @@ describe('choosing refresh steps', () => {
   });
 
   it('refuses a step that doesn’t exist', () => {
-    expect(() => stepsToSkip(['places', 'teleport'], '')).toThrow('Unknown step(s): teleport. Steps: download, gnaf, graph, tiles, places');
+    expect(() => stepsToSkip(['places', 'teleport'], '')).toThrow('Unknown step(s): teleport. Steps: download, gnaf, cameras, graph, tiles, places');
   });
 });
 

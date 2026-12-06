@@ -2,7 +2,7 @@ import { type LngLat, bearingDeg, destination, haversineM, projectOntoSegment } 
 import { AT_LIGHTS_BEFORE_M, atNthLights } from '@wayfinder/shared/road-facts';
 import { type LightAhead, type LightTiming, lightWaitText, lightsAhead, remainingWaitS } from '@wayfinder/shared/light-timing';
 import type { Instruction, Mode, Route } from '@wayfinder/shared/schemas';
-import { type HazardKind, hazardWarning, isHazardKind } from '@wayfinder/shared/hazards';
+import { type HazardKind, hazardWarning, isHazardKind, isSpokenHazard } from '@wayfinder/shared/hazards';
 import { announcementText } from './phrasing.js';
 
 export interface NavFix {
@@ -253,7 +253,8 @@ export class NavigationSession {
       if (!hazardAhead) hazardAhead = { kind: h.kind, kmh: h.kmh, distanceM: Math.max(0, d) };
       if (d <= 0 || this.warned.has(h.key)) continue;
       this.warned.add(h.key);
-      events.push({ type: 'warn', text: hazardWarning(h), kind: h.kind });
+      // A mobile camera site is only shown.
+      if (isSpokenHazard(h.kind)) events.push({ type: 'warn', text: hazardWarning(h), kind: h.kind });
     }
     let limitAhead: NavState['limitAhead'] = null;
     for (const l of this.limitDropsAt) {

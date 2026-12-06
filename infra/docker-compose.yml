@@ -69,6 +69,8 @@ services:
       # Street addresses for search (G-NAF, data.gov.au). An empty GNAF_DATASET_URL switches them off.
       GNAF_DATASET_URL: ${GNAF_DATASET_URL-https://data.gov.au/data/api/3/action/package_show?id=geocoded-national-address-file-g-naf}
       GNAF_STATES: ${GNAF_STATES:-}
+      # Queensland's mobile speed camera sites (data.qld.gov.au). Empty switches them off.
+      QLD_CAMERAS_DATASET_URL: ${QLD_CAMERAS_DATASET_URL-https://www.data.qld.gov.au/api/3/action/package_show?id=active-mobile-speed-camera-sites}
       DISK_PATH: /data
     volumes:
       - osmdata:/data

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { GNAF_DATASET, gnafStates } from './pipeline/gnaf.js';
+import { QLD_CAMERAS_DATASET } from './pipeline/qld-cameras.js';
 
 const ConfigSchema = z.object({
   DATABASE_URL: z.string().min(1),
@@ -27,6 +28,11 @@ const ConfigSchema = z.object({
       return z.NEVER;
     }
   }),
+  /**
+   * Where a refresh finds Queensland's mobile speed camera sites (data.qld.gov.au). Empty switches
+   * them off: routes then show only the cameras OpenStreetMap has.
+   */
+  QLD_CAMERAS_DATASET_URL: z.union([z.literal(''), z.string().url()]).default(QLD_CAMERAS_DATASET),
   /** Cron for the automatic monthly refresh; empty disables it. */
   OSM_REFRESH_CRON: z.string().default('0 3 2 * *'),
   /**

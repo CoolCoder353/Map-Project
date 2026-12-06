@@ -16,9 +16,12 @@ describe('Privacy policy', () => {
     }
     expect(screen.getByText(/Your contacts are never uploaded as a list/)).toBeInTheDocument();
     expect(screen.getByText(/no analytics or tracking tools/)).toBeInTheDocument();
-    // The data the map is built from, and the credit the address list asks for.
-    expect(screen.getByText(/OpenStreetMap, Queensland’s survey of speed limit signs, and\s+Australia’s national list of street addresses/)).toBeInTheDocument();
+    // The data the map is built from, and the credits the address and camera lists ask for.
+    expect(
+      screen.getByText(/OpenStreetMap, Queensland’s survey of speed limit signs,\s+Queensland Police’s list of mobile speed camera sites, and Australia’s national list of street addresses/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Incorporates or developed using G-NAF © Geoscape Australia licensed by the Commonwealth of Australia/)).toBeInTheDocument();
+    expect(screen.getByText('Mobile speed camera sites © State of Queensland (Queensland Police Service), CC BY 4.0.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'WeaponryAndResourcesGame@gmail.com' })).toHaveAttribute('href', 'mailto:WeaponryAndResourcesGame@gmail.com');
   });
 

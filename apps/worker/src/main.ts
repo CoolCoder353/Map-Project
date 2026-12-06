@@ -47,6 +47,7 @@ const handlers = jobHandlers({
     planetilerHeap: config.PLANETILER_HEAP,
     gnafDatasetUrl: config.GNAF_DATASET_URL,
     gnafStates: config.GNAF_STATES,
+    camerasDatasetUrl: config.QLD_CAMERAS_DATASET_URL,
     skip: config.OSM_REFRESH_SKIP.split(',').map((s) => s.trim()).filter(Boolean),
   },
   refreshEnabled: config.OSM_REFRESH_ENABLED,

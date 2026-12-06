@@ -4,7 +4,7 @@
  *
  *   docker compose run --rm --no-deps worker node dist/refresh-cli.js places
  *
- * With no arguments every step runs (like the monthly job). Steps: download, gnaf, graph, tiles, places.
+ * With no arguments every step runs (like the monthly job). Steps: download, gnaf, cameras, graph, tiles, places.
  * The run appears in the dashboard's pipeline history like any other.
  */
 import { createPool, opsService } from '@wayfinder/core';
@@ -36,6 +36,7 @@ try {
       planetilerHeap: c.PLANETILER_HEAP,
       gnafDatasetUrl: c.GNAF_DATASET_URL,
       gnafStates: c.GNAF_STATES,
+      camerasDatasetUrl: c.QLD_CAMERAS_DATASET_URL,
       skip,
     },
   );

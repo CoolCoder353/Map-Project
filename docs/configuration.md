@@ -52,6 +52,7 @@ Docker Compose passes on; copy [`infra/.env.example`](../infra/.env.example) to 
 | `OSM_REFRESH_SKIP` | empty | Steps to skip, comma separated |
 | `GNAF_DATASET_URL` | G-NAF on data.gov.au | Where a refresh finds the current release of the national address file, for street addresses in search. Empty switches it off: addresses then come from OpenStreetMap alone |
 | `GNAF_STATES` | empty (all) | States to take G-NAF addresses for, comma separated (`QLD`, or `NSW,ACT`); set it to match an extract smaller than Australia |
+| `QLD_CAMERAS_DATASET_URL` | Queensland's mobile speed camera sites on data.qld.gov.au | Where a refresh finds Queensland Police's list of mobile speed camera sites, which routes show as "Mobile camera site". Empty switches it off: routes then show only the cameras OpenStreetMap has |
 | `GRAPHHOPPER_JAR` / `GRAPHHOPPER_CONFIG` | `/opt/graphhopper/…` | Inside the worker image |
 | `GRAPHHOPPER_IMPORT_HEAP` | `12g` | |
 | `PLANETILER_JAR` / `PLANETILER_HEAP` | `/opt/planetiler/planetiler.jar` / `8g` | |

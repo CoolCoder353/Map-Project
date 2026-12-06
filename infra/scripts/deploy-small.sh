@@ -69,14 +69,20 @@ data() {
 places() {
   echo "== sending places"
   date=$(docker exec "$BUILD_DB" psql -U wayfinder -d wayfinder -At -c "SELECT value #>> '{}' FROM app_state WHERE key = 'osm.dataDate'")
-  # Traffic lights, speed-limit rules and lane markings are built with the places and travel with them.
-  docker exec "$BUILD_DB" pg_dump -U wayfinder -d wayfinder --data-only -t places -t traffic_signals -t way_speed_rules -t way_lanes -Fc \
-    | remote "cd $DIR/infra && $DC exec -T db sh -c 'psql -q -U wayfinder -d wayfinder -c \"TRUNCATE places, traffic_signals, way_speed_rules, way_lanes\" && pg_restore -U wayfinder -d wayfinder --data-only --single-transaction'"
+  # Traffic lights, speed-limit rules, lane markings and what to warn drivers of (camera sites
+  # included) are built with the places and travel with them: every table the road facts import
+  # replaces (osm-roads.ts, ROAD_FACTS_TABLES).
+  tables="places traffic_signals way_speed_rules way_lanes road_hazards way_hazards"
+  dump_args=$(for t in $tables; do printf -- '-t %s ' "$t"; done)
+  # shellcheck disable=SC2086 # one -t per table
+  docker exec "$BUILD_DB" pg_dump -U wayfinder -d wayfinder --data-only $dump_args -Fc \
+    | remote "cd $DIR/infra && $DC exec -T db sh -c 'psql -q -U wayfinder -d wayfinder -c \"TRUNCATE $(echo $tables | tr ' ' ',')\" && pg_restore -U wayfinder -d wayfinder --data-only --single-transaction'"
   remote "cd $DIR/infra && $DC exec -T db psql -q -U wayfinder -d wayfinder -c \"
     INSERT INTO app_state (key, value) VALUES ('osm.dataDate', to_jsonb('$date'::text))
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now();
-    ANALYZE places; ANALYZE traffic_signals; ANALYZE way_speed_rules; ANALYZE way_lanes;\""
+    $(for t in $tables; do printf 'ANALYZE %s; ' "$t"; done)\""
   echo "   roads with lanes: $(remote "cd $DIR/infra && $DC exec -T db psql -U wayfinder -d wayfinder -At -c 'SELECT count(*) FROM way_lanes'")"
+  echo "   roads with something to warn of: $(remote "cd $DIR/infra && $DC exec -T db psql -U wayfinder -d wayfinder -At -c 'SELECT count(DISTINCT way_id) FROM way_hazards'"), of them with mobile camera sites: $(remote "cd $DIR/infra && $DC exec -T db psql -U wayfinder -d wayfinder -At -c \"SELECT count(*) FROM way_hazards WHERE kind = 'mobile_camera'\"")"
   echo "   traffic lights: $(remote "cd $DIR/infra && $DC exec -T db psql -U wayfinder -d wayfinder -At -c 'SELECT count(*) FROM traffic_signals'")"
   echo "   places: $(remote "cd $DIR/infra && $DC exec -T db psql -U wayfinder -d wayfinder -At -c 'SELECT count(*) FROM places'"), data date $date"
 }

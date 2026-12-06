@@ -9,22 +9,10 @@ off this list when it ships, and record it in [verification.md](verification.md)
 
 Picked on 2026-12-06 from a look at what other navigation apps offer drivers (Waze, Google Maps,
 Magic Earth). All use map data the server already builds, unless an item says otherwise. Warnings
-about the road ahead and "limit drops ahead", with one over-the-limit chime, are built (2026-12-06,
-see verification.md); what's left is below.
-
-### Speed and red-light cameras
-
-- **Today:** the cameras OpenStreetMap maps (`highway=speed_camera`, and nodes tagged
-  `enforcement`) are warned of with the other hazards. `enforcement` relations aren't read, and
-  how many of Queensland's cameras OSM has is unknown until a refresh counts them.
-- **Where:** add Queensland's own camera sites, read by `hazardsAlongRoute`
-  (`packages/shared/src/hazards.ts`) beside OSM's; keep them apart from `road_hazards`, which each
-  places refresh replaces (the mobile list on
-  data.qld.gov.au, CC BY 4.0, updated quarterly). The owner agreed to that download on 2026-12-06.
-  Like G-NAF and the speed sign survey, it is fetched only when map data is built, never while the
-  app is used, and the map's credits name it. When it ships, add it to the outside downloads in
-  architecture.md's "one rule" and to the credits on the privacy page.
-- **Size:** medium. Server, phone, car.
+about the road ahead and "limit drops ahead", with one over-the-limit chime (2026-12-06), and
+Queensland's mobile speed camera sites (2026-12-07) are built (see verification.md); what's left is
+below. Fixed and red-light camera positions aren't published by Queensland as open data, so those
+come from OpenStreetMap alone.
 
 ### Add a stop during a trip
 

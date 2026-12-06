@@ -144,6 +144,7 @@ describe('what’s ahead', () => {
     expect(aheadOf({ ...base, hazardAhead: { kind: 'level_crossing', kmh: null, distanceM: 180 } })).toEqual({ label: 'Level crossing', distanceM: 180 });
     expect(aheadOf({ ...base, hazardAhead: { kind: 'curve', kmh: 45, distanceM: 200 } })).toEqual({ label: 'Curve, advised 45', distanceM: 200 });
     expect(aheadOf({ ...base, limitAhead: { kmh: 60, distanceM: 240 } })).toEqual({ label: 'Limit drops to 60', distanceM: 240 });
+    expect(aheadOf({ ...base, hazardAhead: { kind: 'mobile_camera', kmh: null, distanceM: 150 } })).toEqual({ label: 'Mobile camera site', distanceM: 150 });
     expect(aheadOf({ ...base, hazardAhead: { kind: 'speed_camera', kmh: null, distanceM: 300 }, limitAhead: { kmh: 60, distanceM: 120 } })).toEqual({ label: 'Limit drops to 60', distanceM: 120 });
     // Off the route, the road ahead isn't the one it was for.
     expect(aheadOf({ ...base, status: 'offRoute', hazardAhead: { kind: 'ford', kmh: null, distanceM: 50 } })).toBeNull();

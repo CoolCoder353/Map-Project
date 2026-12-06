@@ -28,6 +28,14 @@ describe('worker configuration', () => {
     expect(() => loadConfig({ DATABASE_URL: 'postgres://x', GNAF_DATASET_URL: 'data.gov.au' })).toThrow(/GNAF_DATASET_URL/);
   });
 
+  it('takes Queensland’s mobile camera sites from data.qld.gov.au unless switched off', () => {
+    expect(loadConfig({ DATABASE_URL: 'postgres://x' }).QLD_CAMERAS_DATASET_URL).toBe(
+      'https://www.data.qld.gov.au/api/3/action/package_show?id=active-mobile-speed-camera-sites',
+    );
+    expect(loadConfig({ DATABASE_URL: 'postgres://x', QLD_CAMERAS_DATASET_URL: '' }).QLD_CAMERAS_DATASET_URL).toBe('');
+    expect(() => loadConfig({ DATABASE_URL: 'postgres://x', QLD_CAMERAS_DATASET_URL: 'data.qld.gov.au' })).toThrow(/QLD_CAMERAS_DATASET_URL/);
+  });
+
   it('requires a database', () => {
     expect(() => loadConfig({})).toThrow(/Invalid configuration:\nDATABASE_URL/);
   });

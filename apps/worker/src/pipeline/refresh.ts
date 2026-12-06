@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Db, adminService, opsService } from '@wayfinder/core';
 import { loadBoundaries } from './boundaries.js';
@@ -7,6 +7,7 @@ import { GNAF_STATES, type GnafState, STREET_SUFFIX_FILE, gnafAddressesFromFiles
 import { importPlacesFromGeoJsonSeq } from './import-places.js';
 import { OSMIUM_FILTERS, type PlaceRecord } from './osm-places.js';
 import { OSMIUM_ROAD_FILTERS, importRoadFacts } from './osm-roads.js';
+import { CameraSites, cameraFiles, sitesFromCsv } from './qld-cameras.js';
 
 export interface RefreshConfig {
   dataDir: string;
@@ -23,12 +24,17 @@ export interface RefreshConfig {
   gnafDatasetUrl?: string;
   /** The states to take G-NAF addresses for; all of them when left out. */
   gnafStates?: GnafState[];
+  /**
+   * The description of Queensland's mobile speed camera sites (qld-cameras.ts). Empty or left out:
+   * none, and routes show only the cameras OpenStreetMap has.
+   */
+  camerasDatasetUrl?: string;
   /** Skip steps (for partial runs), e.g. ["tiles"]. */
   skip: string[];
 }
 
 /** Steps a hand-run refresh can pick (refresh-cli.js). */
-export const REFRESH_STEPS = ['download', 'gnaf', 'graph', 'tiles', 'places'] as const;
+export const REFRESH_STEPS = ['download', 'gnaf', 'cameras', 'graph', 'tiles', 'places'] as const;
 
 /**
  * Which steps to skip for a hand-run refresh: every step not named, or with no names, the
@@ -69,7 +75,8 @@ export const runCommand: RunCommand = (cmd, args, onLine) =>
  * - places_staging → places (table swap in a transaction), with G-NAF's addresses from the zip the
  *   gnaf step keeps in gnaf/ (downloaded again only when data.gov.au lists a newer release)
  * - traffic_signals and way_speed_rules, from their staging tables, in the places step: they need
- *   the same boundaries, and travel to a small server with the places
+ *   the same boundaries, and travel to a small server with the places. Queensland's mobile camera
+ *   sites, from the files the cameras step keeps in cameras/, go into way_hazards with them.
  */
 export async function runOsmRefresh(db: Db, runId: string, cfg: RefreshConfig, run: RunCommand = runCommand): Promise<void> {
   const lines: string[] = [];
@@ -102,6 +109,8 @@ export async function runOsmRefresh(db: Db, runId: string, cfg: RefreshConfig, r
   const gnafDir = join(cfg.dataDir, 'gnaf');
   const gnafZip = join(gnafDir, 'g-naf.zip');
   const gnafRelease = join(gnafDir, 'release.txt');
+  const camerasDir = join(cfg.dataDir, 'cameras');
+  const cameraCsvs = async () => (await readdir(camerasDir).catch(() => [] as string[])).filter((f) => /^sites-\d+\.csv$/.test(f)).sort();
   let dataDate: string | null = null;
 
   const mtime = async (p: string) => (await stat(p).catch(() => null))?.mtimeMs ?? null;
@@ -169,6 +178,42 @@ export async function runOsmRefresh(db: Db, runId: string, cfg: RefreshConfig, r
       await rename(`${gnafZip}.part`, gnafZip);
       await writeFile(gnafRelease, `${release.url}\n`);
     });
+
+    await step('cameras', async () => {
+      if (!cfg.camerasDatasetUrl) {
+        log('Queensland camera sites are switched off');
+        return;
+      }
+      await mkdir(camerasDir, { recursive: true });
+      try {
+        const listing = join(camerasDir, 'dataset.json');
+        await run('curl', ['-fsSL', '--retry', '3', '-o', listing, cfg.camerasDatasetUrl], log);
+        const files = cameraFiles(JSON.parse(await readFile(listing, 'utf8')));
+        // All of them, or none: a new mobile list beside last quarter's trailer list would be neither.
+        for (const [i, f] of files.entries()) {
+          await run('curl', ['-fsSL', '--retry', '3', '-o', join(camerasDir, `next-${i}.csv`), f.url], log);
+          log(`camera sites: ${f.name}`);
+        }
+        for (const old of await cameraCsvs()) await rm(join(camerasDir, old), { force: true });
+        for (const i of files.keys()) await rename(join(camerasDir, `next-${i}.csv`), join(camerasDir, `sites-${i}.csv`));
+      } catch (err) {
+        // A map without them is still a map: keep last quarter's list if there is one, or go without.
+        const have = (await cameraCsvs()).length > 0;
+        log(`couldn't download Queensland's camera sites (${(err as Error).message}); ${have ? 'keeping the ones already downloaded' : 'routes will show only the cameras OpenStreetMap has'}`);
+      }
+    });
+
+    /** The camera sites the cameras step downloaded, or null with none (or switched off). */
+    const loadCameraSites = async (): Promise<CameraSites | null> => {
+      if (!cfg.camerasDatasetUrl) return null;
+      const files = await cameraCsvs();
+      if (files.length === 0) {
+        log('no Queensland camera sites here (run the cameras step): routes will show only the cameras OpenStreetMap has');
+        return null;
+      }
+      const sites = (await Promise.all(files.map(async (f) => sitesFromCsv(await readFile(join(camerasDir, f), 'utf8'))))).flat();
+      return new CameraSites(sites);
+    };
 
     /** Each state's addresses, from its files unzipped one state at a time (Queensland's are 0.7 GB). */
     async function* gnafFromZip(): AsyncGenerator<PlaceRecord[]> {
@@ -259,12 +304,14 @@ export async function runOsmRefresh(db: Db, runId: string, cfg: RefreshConfig, r
       await rm(filtered, { force: true });
       await rm(geojson, { force: true });
 
-      // Traffic lights, school zones and roads with electronic speed signs.
+      // Traffic lights, school zones, roads with electronic speed signs, hazards, and the roads with
+      // mobile camera sites.
+      const cameras = await loadCameraSites();
       const roadsPbf = join(osmDir, 'roads-filtered.osm.pbf');
       const roadsJson = join(osmDir, 'roads.geojsonseq');
-      await run('osmium', ['tags-filter', '--overwrite', '-o', roadsPbf, pbf, ...OSMIUM_ROAD_FILTERS], log);
+      await run('osmium', ['tags-filter', '--overwrite', '-o', roadsPbf, pbf, ...OSMIUM_ROAD_FILTERS, ...(cameras?.osmiumFilters() ?? [])], log);
       await run('osmium', ['export', '--overwrite', '-f', 'geojsonseq', '--add-unique-id=type_id', '-o', roadsJson, roadsPbf], log);
-      await importRoadFacts(db, roadsJson, log, boundaries);
+      await importRoadFacts(db, roadsJson, log, boundaries, cameras);
       await rm(roadsPbf, { force: true });
       await rm(roadsJson, { force: true });
     });

@@ -335,6 +335,13 @@ describe('warnings about the road ahead', () => {
     expect(s.update(fix(650)).state.hazardAhead).toBeNull();
   });
 
+  it('shows a mobile camera site without saying it', () => {
+    const route = straight({ hazards: [{ index: 8, kind: 'mobile_camera' }] });
+    const { events, states } = run(new NavigationSession(route), simulateFixes(route.geometry, { speedMps: 20, intervalS: 1 }));
+    expect(warns(events)).toEqual([]);
+    expect(states.some((st) => st.hazardAhead?.kind === 'mobile_camera')).toBe(true);
+  });
+
   it('warns in slow traffic from no closer than 150 m', () => {
     const s = new NavigationSession(straight({ hazards: [{ index: 10, kind: 'speed_bump' }] }));
     const at = (m: number) => s.update({ ts: m, lon: destination(start, 90, m)[0], lat: start[1], speedMps: 3 }).events;
