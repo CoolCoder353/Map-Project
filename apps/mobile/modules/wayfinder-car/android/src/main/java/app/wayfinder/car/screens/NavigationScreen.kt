@@ -57,6 +57,8 @@ class NavigationScreen(
   }
 
   init {
+    // Where Add stop comes back to once the stop is added.
+    marker = MARKER
     lifecycle.addObserver(object : DefaultLifecycleObserver {
       private var off: (() -> Unit)? = null
       private var offPanned: (() -> Unit)? = null
@@ -165,18 +167,22 @@ class NavigationScreen(
     invalidate()
   }
 
+  internal fun addStop() = screenManager.push(AddStopScreen(carContext, api, map))
+
   override fun onGetTemplate(): Template =
     NavTemplates.navigation(
       nav, icons,
       onEnd = ::end,
       onMute = ::toggleMute,
       onReport = ::report,
+      onAddStop = ::addStop,
       map = mapButtons(),
       confirmingEnd = confirmingEnd,
       muted = muted,
     )
 
   companion object {
+    const val MARKER = "navigation"
     const val PICTURE_WAIT_MS = 1_500L
     const val NO_LINE = "Can’t draw this route on the map. The directions still work."
     const val END_CONFIRM_MS = 5_000L

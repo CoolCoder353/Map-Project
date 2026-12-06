@@ -16,7 +16,7 @@ jest.mock('expo-location', () => ({
   getLastKnownPositionAsync: jest.fn(async () => ({ coords: { longitude: 153.02, latitude: -27.47 } })),
   getCurrentPositionAsync: jest.fn(async () => ({ coords: { longitude: 153.03, latitude: -27.48 } })),
 }));
-const mockNavigation = { start: jest.fn(), stop: jest.fn(), handleFix: jest.fn(), setMuted: jest.fn(), getSnapshot: jest.fn(() => ({ route: null, active: true, error: null as string | null })) };
+const mockNavigation = { start: jest.fn(), stop: jest.fn(), handleFix: jest.fn(), setMuted: jest.fn(), findStops: jest.fn(), addStop: jest.fn(), getSnapshot: jest.fn(() => ({ route: null, active: true, error: null as string | null })) };
 // Read lazily: the handlers import this before the const above is initialised.
 jest.mock('../src/car/simulation', () => ({ ...jest.requireActual('../src/car/simulation'), startTestDrive: jest.fn() }));
 import { DEMO_DESTINATION_NAME, DEMO_ORIGIN, startTestDrive, testDriveTarget } from '../src/car/simulation';
@@ -354,6 +354,38 @@ describe('during a trip', () => {
   });
 });
 
+describe('adding a stop', () => {
+  const option = (i: number, addedS: number, aheadM: number) => ({
+    place: place({ id: `f${i}`, name: `Servo ${i}`, location: [153 + i / 100, -27.4], context: 'Hawthorne QLD 4171' }),
+    addedS,
+    aheadM,
+  });
+
+  it('lists places of a kind along the way with the time each adds, as many as a car shows', async () => {
+    mockNavigation.findStops.mockResolvedValueOnce([option(1, 10, 5000), option(2, 240, 2000), ...[3, 4, 5, 6, 7].map((i) => option(i, 600, 9000))]);
+    const res = (await carHandlers.stopsAlong!({ kind: 'fuel' })) as { places: Array<Record<string, unknown>> };
+    expect(mockNavigation.findStops).toHaveBeenCalledWith('fuel');
+    expect(res.places).toHaveLength(6);
+    expect(res.places[0]).toEqual({ id: 'f1', name: 'Servo 1', detail: `No extra time · ${formatDistanceShort(5000)} ahead`, location: [153.01, -27.4], distanceM: 5000, address: 'Hawthorne QLD 4171' });
+    expect(res.places[1]!.detail).toBe(`+4 min · ${formatDistanceShort(2000)} ahead`);
+  });
+
+  it('refuses a kind it doesn’t know, and passes on why it couldn’t look', async () => {
+    await expect(carHandlers.stopsAlong!({ kind: 'casino' })).rejects.toThrow();
+    mockNavigation.findStops.mockRejectedValueOnce(new Error('Still finding where you are. Try again in a moment.'));
+    await expect(carHandlers.stopsAlong!({ kind: 'coffee' })).rejects.toThrow('Still finding where you are');
+  });
+
+  it('sends the trip by the place chosen', async () => {
+    mockNavigation.addStop.mockResolvedValueOnce(undefined);
+    expect(await carHandlers.addStop!({ name: 'Servo 1', location: [153.01, -27.4] })).toEqual({});
+    expect(mockNavigation.addStop).toHaveBeenCalledWith({ name: 'Servo 1', location: [153.01, -27.4] });
+    mockNavigation.addStop.mockRejectedValueOnce(new Error('Couldn’t add that stop. Try again.'));
+    await expect(carHandlers.addStop!({ name: 'Servo 1', location: [153.01, -27.4] })).rejects.toThrow('Couldn’t add that stop');
+    await expect(carHandlers.addStop!({ name: '', location: [153.01, -27.4] })).rejects.toThrow();
+  });
+});
+
 describe('test drive (auto drive)', () => {
   it('follows a test drive already running, under its own name', async () => {
     const current = route({ id: 'r-now' });
@@ -593,12 +625,12 @@ describe('report limits', () => {
 
 describe('carReportMessage', () => {
   it('stamps the time in the phone’s own time zone, and names it', () => {
-    const msg = carReportMessage({ active: false, route: null, destinationName: null, state: null, rerouting: false, error: null, muted: false, limitChime: false, position: null, headingDeg: null, speedMps: null, travelled: [], simulated: false, ended: null }, new Date('2026-10-06T09:04:22Z'), 'Australia/Perth');
+    const msg = carReportMessage({ active: false, route: null, destinationName: null, state: null, rerouting: false, error: null, muted: false, limitChime: false, position: null, headingDeg: null, speedMps: null, travelled: [], simulated: false, ended: null, stops: [] }, new Date('2026-10-06T09:04:22Z'), 'Australia/Perth');
     expect(msg).toContain('6 Oct 2026, 5:04:22 pm AWST');
   });
 
   it('says what was shown before the first position and while finding a new route', () => {
-    const msg = carReportMessage({ active: true, route: route({ kind: 'fastest' }), destinationName: null, state: null, rerouting: true, error: 'Still finding where you are.', muted: false, limitChime: false, position: null, headingDeg: null, speedMps: null, travelled: [], simulated: false, ended: null }, new Date('2026-10-06T09:04:22Z'), 'Australia/Brisbane');
+    const msg = carReportMessage({ active: true, route: route({ kind: 'fastest' }), destinationName: null, state: null, rerouting: true, error: 'Still finding where you are.', muted: false, limitChime: false, position: null, headingDeg: null, speedMps: null, travelled: [], simulated: false, ended: null, stops: [] }, new Date('2026-10-06T09:04:22Z'), 'Australia/Brisbane');
     expect(msg).toContain('6 Oct 2026, 7:04:22 pm AEST');
     expect(msg).toContain('Trip: fastest route, waiting for the first position, finding a new route.');
     expect(msg).toContain('Speed limit shown: none. Speed: unknown.');

@@ -25,6 +25,9 @@ class BridgeCarApi(private val bridge: CarBridge) : CarApi {
       .put("accuracyM", fix.accuracyM ?: JSONObject.NULL).put("speedMps", fix.speedMps ?: JSONObject.NULL)
       .put("headingDeg", fix.headingDeg ?: JSONObject.NULL).put("timeMs", fix.timeMs),
   ) { }
+  override fun stopsAlong(kind: String, done: (Result<List<CarPlace>>) -> Unit) = ask("stopsAlong", JSONObject().put("kind", kind), Protocol::places, done)
+  override fun addStop(place: CarPlace, done: (Result<Unit>) -> Unit) =
+    ask("addStop", JSONObject().put("name", place.name).put("location", JSONArray().put(place.location.lon).put(place.location.lat)), { }, done)
   override fun stop() = bridge.call("stop", JSONObject()) { }
   override fun setMuted(muted: Boolean) = bridge.call("mute", JSONObject().put("muted", muted)) { }
   override fun carSession(active: Boolean) = bridge.call("carSession", JSONObject().put("active", active)) { }

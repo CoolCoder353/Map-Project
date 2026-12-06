@@ -323,6 +323,23 @@ async function searchNames(db: DbClient, rawQuery: string, near: LngLat | null, 
   return kept.map((r) => toPlace(r, near, now));
 }
 
+/**
+ * Businesses of these OSM types inside a box [west, south, east, north], one per place mapped twice,
+ * with whether each is open at [now]: the candidates for a stop along a route.
+ */
+export async function placesOfTypesIn(db: DbClient, types: readonly string[], box: readonly [number, number, number, number], limit: number, now = new Date()): Promise<Place[]> {
+  const rows = (
+    await db.query<PlaceRow>(
+      `SELECT ${COLUMNS}, 1 AS sim FROM places
+       WHERE poi_type = ANY($1::text[]) AND lon BETWEEN $2 AND $4 AND lat BETWEEN $3 AND $5 LIMIT $6`,
+      [types, box[0], box[1], box[2], box[3], limit],
+    )
+  ).rows;
+  const kept: PlaceRow[] = [];
+  for (const r of rows) if (!kept.some((k) => sameThing(k, r))) kept.push(r);
+  return kept.map((r) => toPlace(r, null, now));
+}
+
 export async function reverseGeocode(db: DbClient, p: LngLat): Promise<Place | null> {
   const near = gridDisk(pointToCell(p, 9), 2).map((c) => cellToBigInt(c).toString());
   const rows = (

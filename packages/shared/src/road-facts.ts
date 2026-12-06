@@ -64,8 +64,10 @@ export function matchToRoute(
   coords: readonly LngLat[],
   points: ReadonlyArray<{ lon: number; lat: number }>,
   maxM: number,
+  /** The grid's cell, in degrees: about [maxM] or more, so a long route with a wide reach stays a small grid. */
+  cellDeg = 0.001,
 ): Array<{ segment: number; t: number; distanceM: number } | null> {
-  const CELL = 0.001;
+  const CELL = cellDeg;
   const pad = (maxM / 111_000) * 2;
   const grid = new Map<string, number[]>();
   for (let i = 0; i < coords.length - 1; i++) {

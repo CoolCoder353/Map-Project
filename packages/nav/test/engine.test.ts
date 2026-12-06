@@ -136,6 +136,10 @@ describe('NavigationSession', () => {
     const idxArrive = events.findIndex((e) => e.type === 'arrived');
     expect(idxVia).toBeGreaterThanOrEqual(0);
     expect(idxArrive).toBeGreaterThan(idxVia);
+    // Which via it was, and that it's no longer ahead.
+    expect(events[idxVia]).toEqual({ type: 'viaReached', viaIndex: 0, at: far });
+    expect(s.remainingVia()).toEqual([]);
+    expect(new NavigationSession(route).remainingVia()).toEqual([far]);
     // progress keeps increasing past the halfway point on the way back
     const back = states.slice(Math.floor(states.length * 0.75));
     expect(back[0]!.progressM).toBeGreaterThan(1500);

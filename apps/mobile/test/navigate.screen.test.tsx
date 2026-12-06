@@ -16,6 +16,9 @@ const mockNav = {
   muted: false,
   setMuted: jest.fn(),
   skipDetour: jest.fn(),
+  stops: [] as Array<{ name: string; location: [number, number] }>,
+  findStops: jest.fn(),
+  addStop: jest.fn(),
   position: null,
   speedMps: null as number | null,
   travelled: [] as unknown[],
@@ -36,7 +39,9 @@ beforeEach(() => {
   resetFakes();
   // Ending a trip asks first: say yes, unless a test says otherwise.
   jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => (buttons as AlertButtons | undefined)?.find((b) => b.text === 'End trip')?.onPress?.());
-  Object.assign(mockNav, { route: route(), state: null, rerouting: false, error: null, muted: false, speedMps: null, travelled: [], ended: false });
+  Object.assign(mockNav, { route: route(), state: null, rerouting: false, error: null, muted: false, speedMps: null, travelled: [], ended: false, stops: [] });
+  mockNav.findStops.mockReset();
+  mockNav.addStop.mockReset();
   setRouteToNavigate(route());
 });
 
@@ -368,4 +373,103 @@ it('goes back once on End, though the trip then reads as ended', async () => {
   mockNav.ended = true;
   await view.rerender(<Navigate />);
   expect(fake.router.back).toHaveBeenCalledTimes(1);
+});
+
+describe('adding a stop', () => {
+  const driving = { status: 'navigating', nextInstruction: { sign: 0, text: 'Continue' }, distanceToNextManeuverM: 900, remainingDurationS: 600, remainingDistanceM: 5400, speedLimitKmh: null };
+  const option = (id: string, name: string, addedS: number, aheadM: number) => ({
+    place: { id, name, kind: 'poi', location: [153.05, -27.45], typeLabel: 'Petrol station' },
+    addedS,
+    aheadM,
+  });
+  const shell = option('f1', 'Shell Hawthorne', 240, 2000);
+  const ampol = option('f2', 'Ampol Bulimba', 10, 5000);
+
+  it('lists places of a kind along the way with the time each adds, and goes by the one chosen', async () => {
+    mockNav.state = driving;
+    mockNav.findStops.mockResolvedValue([ampol, shell]);
+    let done!: () => void;
+    mockNav.addStop.mockReturnValue(new Promise<void>((r) => (done = r)));
+    await renderScreen(<Navigate />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a stop' }));
+    expect(screen.getByText('Add a stop')).toBeOnTheScreen();
+    for (const k of ['Petrol', 'EV charging', 'Food', 'Coffee', 'Toilets']) expect(screen.getByRole('button', { name: k })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Petrol' }));
+    expect(mockNav.findStops).toHaveBeenCalledWith('fuel');
+    expect(await screen.findByText('Ampol Bulimba')).toBeOnTheScreen();
+    expect(screen.getByText('No extra time')).toBeOnTheScreen();
+    expect(screen.getByText('+4 min')).toBeOnTheScreen();
+    expect(screen.getByText('2.0 km ahead · Petrol station')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Shell Hawthorne, +4 min, 2.0 km ahead')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('Shell Hawthorne'));
+    expect(mockNav.addStop).toHaveBeenCalledWith({ name: 'Shell Hawthorne', location: [153.05, -27.45] });
+    // Still adding: one at a time.
+    await fireEvent.press(screen.getByText('Ampol Bulimba'));
+    expect(mockNav.addStop).toHaveBeenCalledTimes(1);
+    await act(async () => done());
+    expect(screen.queryByText('Add a stop')).toBeNull();
+    expect(screen.getByRole('button', { name: 'End' })).toBeOnTheScreen();
+  });
+
+  it('says where the trip is stopping, and marks it on the map', async () => {
+    mockNav.state = driving;
+    mockNav.stops = [{ name: 'Shell Hawthorne', location: [153.05, -27.45] }, { name: 'Corner Cafe', location: [153.06, -27.45] }];
+    await renderScreen(<Navigate />);
+    expect(screen.getByText('Stopping at Shell Hawthorne, then Corner Cafe')).toBeOnTheScreen();
+    expect(fake.map.props?.markers).toEqual(expect.arrayContaining([{ id: 'stop-0', lngLat: [153.05, -27.45], kind: 'poi', label: 'Shell Hawthorne' }]));
+  });
+
+  it('says when there is nothing of that kind ahead, or it couldn’t look', async () => {
+    mockNav.state = driving;
+    mockNav.findStops.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('HTTP 502')).mockRejectedValueOnce(new Error('This trip has as many stops as it can take.'));
+    await renderScreen(<Navigate />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a stop' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Coffee' }));
+    expect(await screen.findByText('No coffee open near the road ahead.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Food' }));
+    expect(await screen.findByText('Couldn’t look for places along the way. Try again.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Toilets' }));
+    expect(await screen.findByText('This trip has as many stops as it can take.')).toBeOnTheScreen();
+  });
+
+  it('shows the latest kind asked for, not a slower earlier answer', async () => {
+    mockNav.state = driving;
+    let petrol!: (v: unknown) => void;
+    mockNav.findStops.mockReturnValueOnce(new Promise((r) => (petrol = r))).mockResolvedValueOnce([option('c1', 'Corner Cafe', 60, 3000)]);
+    await renderScreen(<Navigate />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a stop' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Petrol' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Coffee' }));
+    expect(await screen.findByText('Corner Cafe')).toBeOnTheScreen();
+    await act(async () => petrol([shell]));
+    expect(screen.queryByText('Shell Hawthorne')).toBeNull();
+  });
+
+  it('keeps the list open and says so when the stop can’t be added', async () => {
+    mockNav.state = driving;
+    mockNav.findStops.mockResolvedValue([shell]);
+    mockNav.addStop.mockRejectedValueOnce(new Error('Couldn’t add that stop. Try again.'));
+    await renderScreen(<Navigate />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a stop' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Petrol' }));
+    await fireEvent.press(await screen.findByText('Shell Hawthorne'));
+    expect(await screen.findByText('Couldn’t add that stop. Try again.')).toBeOnTheScreen();
+    expect(screen.getByText('Shell Hawthorne')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Add a stop')).toBeNull();
+  });
+
+  it('is offered only while driving to somewhere not yet reached', async () => {
+    mockNav.state = driving;
+    const view = await render(<Navigate />);
+    expect(screen.getByRole('button', { name: 'Add a stop' })).toBeOnTheScreen();
+    mockNav.route = route({ mode: 'foot' });
+    await view.rerender(<Navigate />);
+    expect(screen.queryByRole('button', { name: 'Add a stop' })).toBeNull();
+    mockNav.route = route();
+    mockNav.state = { ...driving, status: 'arrived' };
+    await view.rerender(<Navigate />);
+    expect(screen.queryByRole('button', { name: 'Add a stop' })).toBeNull();
+  });
 });

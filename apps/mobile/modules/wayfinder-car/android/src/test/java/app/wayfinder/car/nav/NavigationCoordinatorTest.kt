@@ -50,6 +50,20 @@ class NavigationCoordinatorTest {
   /** The screen as the car runs it: on top, so it draws the map. */
   private fun driveScreen() = ScreenController(screens.screensPushed.last { it is NavigationScreen }).also { it.moveToState(Lifecycle.State.STARTED) }
 
+  /** Add stop's lists are no use without a trip: they close with the directions under them. */
+  @Test fun theTripEndingClosesAddStop() {
+    ScreenController(app.wayfinder.car.screens.MessageScreen(carContext, "Home stands in here")).moveToState(Lifecycle.State.CREATED)
+    coordinator.attach()
+    api.pushNav(Samples.nav())
+    driveScreen()
+    ScreenController(app.wayfinder.car.screens.AddStopScreen(carContext, api, RecordingScenes())).moveToState(Lifecycle.State.STARTED)
+    ScreenController(app.wayfinder.car.screens.StopScreens.along(carContext, api, RecordingScenes(), app.wayfinder.car.bridge.StopKinds.ALL[0])).moveToState(Lifecycle.State.STARTED)
+    assertEquals(4, screens.stackSize)
+    api.pushNav(null)
+    assertEquals(1, screens.stackSize)
+    assertTrue(screens.top is app.wayfinder.car.screens.MessageScreen)
+  }
+
   @Test fun aFinishedDriveDoesNotRepaintTheMap() {
     val scenes = RecordingScenes()
     // Registered before the coordinator, so it ends the screen first, as the pop does; the screen

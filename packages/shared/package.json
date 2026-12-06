@@ -34,6 +34,11 @@
       "types": "./dist/australia.d.ts",
       "default": "./dist/australia.js"
     },
+    "./stops": {
+      "development": "./src/stops.ts",
+      "types": "./dist/stops.d.ts",
+      "default": "./dist/stops.js"
+    },
     "./road-facts": {
       "development": "./src/road-facts.ts",
       "types": "./dist/road-facts.d.ts",

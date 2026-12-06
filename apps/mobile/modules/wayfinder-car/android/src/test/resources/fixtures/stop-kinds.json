@@ -1,0 +1,24 @@
+{
+  "kinds": [
+    {
+      "id": "fuel",
+      "label": "Petrol"
+    },
+    {
+      "id": "charging",
+      "label": "EV charging"
+    },
+    {
+      "id": "food",
+      "label": "Food"
+    },
+    {
+      "id": "coffee",
+      "label": "Coffee"
+    },
+    {
+      "id": "toilets",
+      "label": "Toilets"
+    }
+  ]
+}

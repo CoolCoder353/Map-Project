@@ -160,6 +160,18 @@ class NavTemplatesTest {
     assertEquals(listOf("speaker", "End"), buttons(NavTemplates.navigation(null, icons, onEnd = {}, onMute = {}, onReport = {})))
   }
 
+  /** Add stop sits after Report, away from End; not before there's a trip, nor once arrived. */
+  @Test fun addStopWhileThereIsAWayToGo() {
+    var taps = 0
+    fun strip(nav: app.wayfinder.car.bridge.CarNav?) = NavTemplates.navigation(nav, icons, onEnd = {}, onMute = {}, onReport = {}, onAddStop = { taps++ })
+    val t = strip(Samples.nav())
+    assertEquals(listOf("Report", NavTemplates.ADD_STOP, "speaker", "End"), buttons(t))
+    click(t.actionStrip!!.actions[1])
+    assertEquals(1, taps)
+    assertEquals(listOf("Report", "speaker", "Done"), buttons(strip(Samples.nav(status = app.wayfinder.car.bridge.NavStatus.ARRIVED))))
+    assertEquals(listOf("speaker", "End"), buttons(strip(null)))
+  }
+
   @Test fun aRoundaboutWithoutAUsableExitStillBuilds() {
     for (exit in listOf(null, 0, -1)) {
       assertEquals("exit $exit", Maneuver.TYPE_ROUNDABOUT_ENTER_CW, maneuverOf(Samples.nav(maneuver = CarManeuver("roundabout", exit))).type)

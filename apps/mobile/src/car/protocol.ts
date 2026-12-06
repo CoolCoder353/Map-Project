@@ -5,6 +5,7 @@
  * change here that Kotlin doesn't know about fails a test. Coordinates are [lon, lat].
  */
 import { FeedbackScreenshotSchema, LngLatSchema } from '@wayfinder/shared/schemas';
+import { STOP_KINDS } from '@wayfinder/shared/stops';
 import { z } from 'zod';
 
 export const CarPlaceSchema = z.object({
@@ -108,6 +109,10 @@ export const CarParams = {
   routeLine: z.object({ routeId: z.string() }),
   start: z.object({ routeId: z.string(), destinationName: z.string().max(200) }),
   mute: z.object({ muted: z.boolean() }),
+  /** "Add stop": places of a kind along the rest of the trip (an answer like search's). */
+  stopsAlong: z.object({ kind: z.enum(STOP_KINDS) }),
+  /** Go by this place on the way. */
+  addStop: z.object({ name: z.string().trim().min(1).max(200), location: LngLatSchema }),
   /** The car app opened or closed: its requests need JavaScript's timers, with or without a phone screen. */
   carSession: z.object({ active: z.boolean() }),
   /** A picture of the car's map as a base64 JPEG, where it could be taken. */

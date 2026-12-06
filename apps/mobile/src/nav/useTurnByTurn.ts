@@ -1,9 +1,10 @@
 import type { NavState } from '@wayfinder/nav';
 import type { LngLat } from '@wayfinder/shared/geo';
-import type { Route } from '@wayfinder/shared/schemas';
+import type { Route, StopOption } from '@wayfinder/shared/schemas';
+import type { StopKind } from '@wayfinder/shared/stops';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { navigation } from './navigationService';
+import { type TripStop, navigation } from './navigationService';
 
 export { REROUTE_RETRY_MS } from './navigationService';
 
@@ -18,6 +19,12 @@ export interface TurnByTurn {
   setMuted(m: boolean): void;
   /** On an explore route: the fastest way from here instead (see NavigationService.skipDetour). */
   skipDetour(): void;
+  /** Stops added during the trip and not yet reached, in the order they come. */
+  stops: TripStop[];
+  /** Places of [kind] along the rest of the route, least time added first. */
+  findStops(kind: StopKind): Promise<StopOption[]>;
+  /** Go by [stop] on the way. Rejects with words to show when it can't. */
+  addStop(stop: TripStop): Promise<void>;
   position: LngLat | null;
   /** Which way you're going, degrees clockwise from north, when known. */
   headingDeg: number | null;
@@ -75,6 +82,9 @@ export function useTurnByTurn(initial: Route | null, destinationName: string | n
     muted: snap.muted,
     setMuted: navigation.setMuted,
     skipDetour: navigation.skipDetour,
+    stops: snap.stops,
+    findStops: navigation.findStops,
+    addStop: navigation.addStop,
     position: snap.position,
     headingDeg: snap.headingDeg,
     speedMps: snap.speedMps,

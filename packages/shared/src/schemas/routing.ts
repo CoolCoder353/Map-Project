@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { STOP_KINDS } from '../stops.js';
 import { LngLatSchema, ModeSchema } from './common.js';
 
 export const InstructionSchema = z.object({
@@ -18,6 +19,8 @@ export const InstructionSchema = z.object({
   exitAngleDeg: z.number().min(1).max(360).optional(),
   /** The turn is at a set of traffic lights (its text then starts "At the lights"). */
   atTrafficLights: z.boolean().optional(),
+  /** Reaching a stop added during the trip (sign 5): its name, set by the app, said as "You have reached …". */
+  stopName: z.string().optional(),
   /**
    * The lanes leading to the turn, left to right, where they're mapped: what each lane's arrows
    * point to, and whether it's one to be in for this turn. Absent where unknown or when every lane
@@ -282,3 +285,24 @@ export const SpeedLimitResponseSchema = z.object({
   road: z.string().nullable(),
 });
 export type SpeedLimitResponse = z.infer<typeof SpeedLimitResponseSchema>;
+
+/** Places of a kind to stop at along the rest of a drive, with the time each adds. */
+export const StopsRequestSchema = z.object({
+  from: LngLatSchema,
+  to: LngLatSchema,
+  /** The trip's via points still ahead: a detour's, and stops already added. */
+  via: z.array(LngLatSchema).max(4).default([]),
+  kind: z.enum(STOP_KINDS),
+  /** Which way the car is heading, degrees clockwise from north, as for a new route mid-drive. */
+  heading: z.number().min(0).max(360).optional(),
+});
+export type StopsRequest = z.infer<typeof StopsRequestSchema>;
+export const StopOptionSchema = z.object({
+  place: PlaceSchema,
+  /** How much longer the drive takes going by it, in seconds. */
+  addedS: z.number().nonnegative(),
+  /** How far along the way it is, in metres. */
+  aheadM: z.number().nonnegative(),
+});
+export type StopOption = z.infer<typeof StopOptionSchema>;
+export const StopsResponseSchema = z.object({ items: z.array(StopOptionSchema) });

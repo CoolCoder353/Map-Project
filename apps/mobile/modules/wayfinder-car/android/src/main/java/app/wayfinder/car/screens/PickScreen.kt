@@ -18,7 +18,7 @@ import app.wayfinder.car.map.MapScenes
  * numbered as its marker there. A list that couldn't load says why, with "Try again": going back
  * and in again is two taps more while driving.
  */
-class PickScreen<T>(
+open class PickScreen<T>(
   carContext: CarContext,
   private val map: MapScenes,
   private val title: String,

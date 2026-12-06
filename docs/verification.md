@@ -268,6 +268,14 @@ Checked by Jest with the map and the phone's services faked; these need a phone 
 
 ## Open / manual
 
+- **Adding a stop during a trip (2026-12-07; not deployed, not in an APK yet).**
+  Checked by tests only, with a made-up road and places; no migration or refresh needed. To check
+  on a device: on a drive, the pin-and-plus button on Navigate, then Petrol, lists stations ahead
+  with "+N min" that roughly match the arrival time going up once one is chosen; "Stop added" is
+  said, the route goes by it, a missed turn after keeps it, and arriving there says its name. In the
+  car: Add stop on the directions, a kind, a place, then back on the directions going by it. Worth
+  timing on the small server: the request routes the trip nine times, at once.
+
 - **Queensland's mobile speed camera sites (2026-12-07; not deployed, not in an APK yet).**
   Checked by tests, and against the real lists: on 2026-12-07 they held 3,068 active mobile sites
   and 54 active trailer sites (another 609 parked, left out), each a road and a suburb with no

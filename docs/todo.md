@@ -10,19 +10,9 @@ off this list when it ships, and record it in [verification.md](verification.md)
 Picked on 2026-12-06 from a look at what other navigation apps offer drivers (Waze, Google Maps,
 Magic Earth). All use map data the server already builds, unless an item says otherwise. Warnings
 about the road ahead and "limit drops ahead", with one over-the-limit chime (2026-12-06), and
-Queensland's mobile speed camera sites (2026-12-07) are built (see verification.md); what's left is
-below. Fixed and red-light camera positions aren't published by Queensland as open data, so those
+Queensland's mobile speed camera sites (2026-12-07) and adding a stop during a trip (2026-12-07) are
+built (see verification.md); what's left is below. Fixed and red-light camera positions aren't published by Queensland as open data, so those
 come from OpenStreetMap alone.
-
-### Add a stop during a trip
-
-- **Today:** a trip that has started can't take a stop: the car can search, but only to start a new
-  trip. Google Maps on Android Auto has "Add stop", listing petrol, food or coffee along the route
-  with the minutes each adds.
-- **Where:** a search along the remaining route ranked by added time (place categories and via
-  points exist), a car list from `NavigationScreen.kt`, and the running session in
-  `src/nav/navigationService.ts` taking the new stop.
-- **Size:** medium. Server, phone, car.
 
 ### Keep directions going in tunnels
 

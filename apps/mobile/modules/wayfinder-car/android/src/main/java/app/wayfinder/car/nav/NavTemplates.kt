@@ -37,6 +37,8 @@ object NavTemplates {
 
   /** End, tapped once: a second tap ends the trip, so a slip at speed doesn't. */
   const val END_CONFIRM = "Tap to end"
+  /** The action that opens Add a stop. */
+  const val ADD_STOP = "Add stop"
 
   /**
    * The turn card's colour: the app's blue, the route line's, so the card and the line ahead read as
@@ -51,6 +53,8 @@ object NavTemplates {
     onEnd: () -> Unit,
     onMute: () -> Unit,
     onReport: (() -> Unit)? = null,
+    /** "Add stop": somewhere to stop on the way, while there's a way still to go. */
+    onAddStop: (() -> Unit)? = null,
     map: MapButtons? = null,
     /** End was tapped once: the next tap ends the trip. */
     confirmingEnd: Boolean = false,
@@ -58,9 +62,11 @@ object NavTemplates {
     muted: Boolean = nav?.muted == true,
   ): NavigationTemplate {
     val arrived = nav?.status == NavStatus.ARRIVED
-    // Report first and End last, with mute between: a slip from one doesn't do the other.
+    // Report first and End last, with mute between: a slip from one doesn't do the other. Add stop
+    // only opens a list, so a slip onto it costs a Back.
     val strip = ActionStrip.Builder()
       .apply { if (onReport != null && nav != null) addAction(Action.Builder().setTitle("Report").setOnClickListener(onReport).build()) }
+      .apply { if (onAddStop != null && nav != null && !arrived) addAction(Action.Builder().setTitle(ADD_STOP).setOnClickListener(onAddStop).build()) }
       .addAction(Action.Builder().setIcon(icons.sound(muted)).setOnClickListener(onMute).build())
       .addAction(Action.Builder().setTitle(if (arrived) "Done" else if (confirmingEnd) END_CONFIRM else "End").setOnClickListener(onEnd).build())
       .build()

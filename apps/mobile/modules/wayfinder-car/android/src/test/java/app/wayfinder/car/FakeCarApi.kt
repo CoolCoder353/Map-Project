@@ -38,6 +38,8 @@ class FakeCarApi : CarApi {
   override fun routeLine(routeId: String, done: (Result<List<LngLat>>) -> Unit) = hold("routeLine $routeId", done)
   override fun start(routeId: String, destinationName: String, done: (Result<Unit>) -> Unit) = hold("start $routeId $destinationName", done)
   override fun speedLimit(at: LngLat, headingDeg: Double?, done: (Result<CarSpeedLimit>) -> Unit) = hold("speedLimit ${at.lon},${at.lat} $headingDeg", done)
+  override fun stopsAlong(kind: String, done: (Result<List<CarPlace>>) -> Unit) = hold("stopsAlong $kind", done)
+  override fun addStop(place: CarPlace, done: (Result<Unit>) -> Unit) = hold("addStop ${place.id}", done)
   override fun stop() { calls += "stop" }
   override fun location(fix: CarFix) { fixes += fix }
   override fun setMuted(muted: Boolean) { calls += "mute $muted" }

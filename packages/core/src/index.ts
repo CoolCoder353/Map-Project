@@ -16,6 +16,7 @@ export * as trackService from './services/tracks.js';
 export * as coverageService from './services/coverage.js';
 export * as routingService from './services/routing.js';
 export * as placeService from './services/places.js';
+export * as stopService from './services/stops.js';
 export * as savedPlaceService from './services/saved-places.js';
 export * as roadService from './services/roads.js';
 export * as roadFactsService from './services/road-facts.js';

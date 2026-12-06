@@ -35,8 +35,8 @@ export function announcementText(ins: Instruction, distanceM: number | null): st
         : 'you will arrive at your destination'
       : ins.sign === 5
         ? distanceM === null
-          ? 'You have reached a waypoint'
-          : 'you will reach a waypoint'
+          ? `You have reached ${ins.stopName ?? 'a waypoint'}`
+          : `you will reach ${ins.stopName ?? 'a waypoint'}`
         : ins.text || 'Continue';
   if (distanceM === null) return base[0]!.toUpperCase() + base.slice(1);
   return `In ${formatSpokenDistance(distanceM)}, ${lowerFirst(base)}`;

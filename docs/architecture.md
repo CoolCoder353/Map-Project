@@ -180,6 +180,17 @@ routes; nothing user-facing shows them.
   goes over the limit shown (by 3 km/h), once each time until back under it; the phone plays a
   short chime for it (`NavVoice.chime`, navigation audio, so it sounds in the car too), unless
   switched off in Settings or the voice is muted.
+- **Adding a stop** (`packages/core/src/services/stops.ts`, `POST /api/routes/stops`): during a
+  drive, Add a stop on the phone's Navigate screen or in the car lists places of a kind (petrol, EV
+  charging, food, coffee, toilets; `STOP_KIND_TYPES` in `packages/shared/src/stops.ts`) near the
+  rest of the route. The server routes the trip from where you are, matches places within 1 km of
+  its next 80 km, judges them by how far off and how far ahead they are, then routes the eight
+  likeliest by way of each to say how many minutes each adds. Choosing one gives the trip a new
+  route from where you are with the stop among its via points, in the order the route meets them
+  (`insertStop`), and says "Stop added". The navigation service keeps the trip's added stops until
+  each is reached, so a reroute after a missed turn keeps them (an explore route's detour points
+  may still be dropped), and the arrival there is said by name ("You have reached Shell
+  Hawthorne"). A trip takes five via points at most.
 - **Round trip:** loops through unexplored areas around the start. Driving loops that need a
   U-turn aren't offered, so when the first six directions leave fewer than three loops, the other
   six are tried, then the 15° directions between them. A loop that goes back over more than 15% of
@@ -286,8 +297,9 @@ from where it was looked up.
 
 The car screens hold no data of their own. They ask the JavaScript side through a small bridge
 (`CarBridge` in Kotlin, `src/car/controller.ts` in JS): `status` (with the saved places, Home first
-then the nearest), `search`, `discover`, `plan`, `planned`, `routeLine`, `start`, `stop`, `mute` and
-`speedLimit`, and JS pushes every navigation change back
+then the nearest), `search`, `discover`, `plan`, `planned`, `routeLine`, `start`, `stop`, `mute`,
+`speedLimit`, and `stopsAlong` and `addStop` for Add stop (its action on the directions opens the
+kinds, then the places with the minutes each adds; the lists close if the trip ends), and JS pushes every navigation change back
 (`src/car/navModel.ts`). The car also sends its own position once a second (`location`, from the car's
 GNSS via `CarLocation.kt`): while it comes, the phone's navigation follows it and sets the phone's own
 fixes aside, as the car's map does (`IdleFixes`); a car position dropped as older than one already

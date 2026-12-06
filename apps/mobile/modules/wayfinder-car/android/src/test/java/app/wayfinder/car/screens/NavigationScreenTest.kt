@@ -49,10 +49,19 @@ class NavigationScreenTest {
 
   /** The speaker answers the tap at once rather than waiting on the phone (C64). */
   @Test fun muteShowsStraightAway() {
-    val before = (screen.onGetTemplate() as NavigationTemplate).actionStrip!!.actions[1].icon!!.icon!!.resId
+    fun speaker() = (screen.onGetTemplate() as NavigationTemplate).actionStrip!!.actions.single { it.icon != null }.icon!!.icon!!.resId
+    val before = speaker()
     screen.toggleMute()
     assertEquals("mute true", api.calls.last())
-    val after = (screen.onGetTemplate() as NavigationTemplate).actionStrip!!.actions[1].icon!!.icon!!.resId
+    val after = speaker()
     assertNotEquals(before, after)
+  }
+
+  @Test fun addStopOpensTheKinds() {
+    val manager = carContext.getCarService(androidx.car.app.testing.TestScreenManager::class.java)
+    manager.push(screen)
+    screen.addStop()
+    assertTrue(manager.screensPushed.last() is AddStopScreen)
+    assertEquals(NavigationScreen.MARKER, screen.marker)
   }
 }

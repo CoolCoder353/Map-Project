@@ -66,6 +66,12 @@ describe('app API', () => {
     expect(Array.isArray(loop.json().routes)).toBe(true);
     const disc = await ta.app.inject({ method: 'GET', url: '/api/discover?lon=149.1&lat=-35.3&mode=foot&maxMinutes=20', headers: auth });
     expect(disc.statusCode).toBe(200);
+    const stops = await ta.app.inject({ method: 'POST', url: '/api/routes/stops', headers: auth, payload: { from, to, kind: 'fuel', heading: 90 } });
+    expect(stops.statusCode).toBe(200);
+    expect(stops.json()).toEqual({ items: [] });
+    const badKind = await ta.app.inject({ method: 'POST', url: '/api/routes/stops', headers: auth, payload: { from, to, kind: 'pizza' } });
+    expect(badKind.statusCode).toBe(400);
+    expect((await ta.app.inject({ method: 'POST', url: '/api/routes/stops', payload: { from, to, kind: 'fuel' } })).statusCode).toBe(401);
 
     const saved = await ta.app.inject({ method: 'POST', url: '/api/planned-routes', headers: auth, payload: { name: 'Sunday loop', route: fastest.json() } });
     expect(saved.statusCode).toBe(201);

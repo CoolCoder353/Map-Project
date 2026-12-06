@@ -5,8 +5,9 @@ import {
   FastestRouteRequestSchema,
   RoundTripRequestSchema,
   SpeedLimitQuerySchema,
+  StopsRequestSchema,
 } from '@wayfinder/shared';
-import { parse, routingService } from '@wayfinder/core';
+import { parse, routingService, stopService } from '@wayfinder/core';
 import type { AppDeps } from '../deps.js';
 import { authenticate, currentUser } from '../plugins/auth.js';
 
@@ -36,6 +37,13 @@ export const routingRoutes =
         routingService.roundTrips(r, currentUser(req).id, body),
       );
       return { routes };
+    });
+
+    // Places to stop at along the rest of a drive, with the time each adds.
+    app.post('/routes/stops', async (req) => {
+      const body = parse(StopsRequestSchema, req.body);
+      const items = await deps.ctx.metrics.time('route', 'stops', () => stopService.stopsAlongRoute(r, body));
+      return { items };
     });
 
     // The limit on the road a car is on, for its map with no trip.

@@ -1,8 +1,10 @@
 import { formatDistanceShort, formatDuration } from '@wayfinder/nav';
 import { useLocalSearchParams } from 'expo-router';
-import { FastForward, Flag, Volume2, VolumeX, X } from 'lucide-react-native';
+import { type StopOption } from '@wayfinder/shared/schemas';
+import { STOP_KINDS, STOP_KIND_LABELS, type StopKind, addedTimeLabel } from '@wayfinder/shared/stops';
+import { FastForward, Flag, MapPinPlus, Volume2, VolumeX, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, ScrollView, Text, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { aheadOf, overLimit, thenAfter } from '../src/car/navModel';
 import { formatClock } from '../src/lib/format';
@@ -12,8 +14,9 @@ import { destinationToNavigate, takeRouteToNavigate } from '../src/lib/plannedSt
 import { space, useTheme } from '../src/lib/theme';
 import { MapCanvas } from '../src/map/MapCanvas';
 import { sendSpeedLimitReport } from '../src/nav/speedLimitReport';
-import { useTurnByTurn } from '../src/nav/useTurnByTurn';
-import { Button, Empty, Notice, Press } from '../src/ui/kit';
+import { STOP_FAILED, STOP_NEEDS_POSITION, STOP_WHILE_REROUTING, TOO_MANY_STOPS } from '../src/nav/navigationService';
+import { type TurnByTurn, useTurnByTurn } from '../src/nav/useTurnByTurn';
+import { Button, Card, Empty, Loading, Notice, Press } from '../src/ui/kit';
 import { LaneGuide } from '../src/ui/LaneGuide';
 import { ManeuverIcon } from '../src/ui/ManeuverIcon';
 
@@ -77,6 +80,73 @@ function Speed({ kmh, over }: { kmh: number; over: boolean }) {
   );
 }
 
+/** Words to show for a stop that couldn't be looked for or added: the service's own, or a general one. */
+const STOP_WORDS = [STOP_FAILED, STOP_NEEDS_POSITION, STOP_WHILE_REROUTING, TOO_MANY_STOPS];
+const STOPS_NOT_FOUND = 'Couldn’t look for places along the way. Try again.';
+const stopWords = (e: unknown, fallback: string) => (e instanceof Error && STOP_WORDS.includes(e.message) ? e.message : fallback);
+
+/**
+ * Add a stop: a kind of place, then the places of that kind along the rest of the route with the
+ * time each adds, least first. Choosing one sends the trip by it. In the bar's place, like End's
+ * confirm, so the map and the next turn stay in sight.
+ */
+function AddStop({ nav, onClose, style }: { nav: TurnByTurn; onClose: () => void; style: Array<ViewStyle | false | null> }) {
+  const t = useTheme();
+  const [kind, setKind] = useState<StopKind | null>(null);
+  const [options, setOptions] = useState<StopOption[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  // Only the latest kind's answer counts: tapping Petrol then Coffee shows coffee.
+  const asked = useRef(0);
+  const look = (k: StopKind) => {
+    const n = ++asked.current;
+    setKind(k);
+    setOptions(null);
+    setError(null);
+    nav.findStops(k).then(
+      (found) => n === asked.current && setOptions(found),
+      (e: unknown) => n === asked.current && setError(stopWords(e, STOPS_NOT_FOUND)),
+    );
+  };
+  const add = (o: StopOption) => {
+    setAdding(o.place.id);
+    setError(null);
+    nav.addStop({ name: o.place.name, location: o.place.location }).then(onClose, (e: unknown) => {
+      setAdding(null);
+      setError(stopWords(e, STOP_FAILED));
+    });
+  };
+  return (
+    <View accessibilityLiveRegion="polite" style={[{ padding: space[4], gap: space[3], backgroundColor: t.surface }, ...style]}>
+      <Text accessibilityRole="header" style={{ color: t.text, fontSize: 18, fontWeight: '700' }}>Add a stop</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}>
+        {STOP_KINDS.map((k) => (
+          <Button key={k} label={STOP_KIND_LABELS[k]} kind={k === kind ? 'primary' : 'secondary'} compact onPress={() => look(k)} />
+        ))}
+      </View>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      {kind && !options && !error ? <Loading /> : null}
+      {options && options.length === 0 ? <Text style={{ color: t.text2 }}>{`No ${STOP_KIND_LABELS[kind!].toLowerCase()} open near the road ahead.`}</Text> : null}
+      {options && options.length > 0 ? (
+        <ScrollView style={{ maxHeight: 280 }} contentContainerStyle={{ gap: space[2] }}>
+          {options.map((o) => (
+            <Card key={o.place.id} onPress={adding ? undefined : () => add(o)}>
+              <View accessible accessibilityLabel={`${o.place.name}, ${addedTimeLabel(o.addedS)}, ${formatDistanceShort(o.aheadM)} ahead`} style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1}>{o.place.name}</Text>
+                  <Text style={{ color: t.text2 }} numberOfLines={1}>{[`${formatDistanceShort(o.aheadM)} ahead`, o.place.typeLabel].filter(Boolean).join(' · ')}</Text>
+                </View>
+                {adding === o.place.id ? <Loading /> : <Text style={{ color: t.text, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{addedTimeLabel(o.addedS)}</Text>}
+              </View>
+            </Card>
+          ))}
+        </ScrollView>
+      ) : null}
+      <Button label="Cancel" kind="secondary" onPress={onClose} />
+    </View>
+  );
+}
+
 export default function Navigate() {
   const t = useTheme();
   const { resume } = useLocalSearchParams<{ resume?: string }>();
@@ -95,6 +165,8 @@ export default function Navigate() {
   }, [nav.ended]);
   // End was tapped on a trip not yet arrived: the bar asks first.
   const [confirming, setConfirming] = useState(false);
+  // Add stop was tapped: the bar shows the kinds and places to stop at instead.
+  const [addingStop, setAddingStop] = useState(false);
   // What sending a wrong-limit report said, shown for a few seconds.
   const [reported, setReported] = useState<string | null>(null);
   useEffect(() => {
@@ -143,6 +215,8 @@ export default function Navigate() {
   const confirmEnd = () => (arrived ? end() : setConfirming(true));
   // On an explore route, the detour can be dropped for the fastest way from here.
   const canSkipDetour = nav.route?.kind === 'explore' && s?.status === 'navigating' && !nav.rerouting;
+  // A stop is for a drive, on the way: not once there.
+  const canAddStop = nav.route?.mode === 'car' && !!s && !arrived;
 
   // The same views in every window size: the map is never remounted, so a trip keeps running
   // and following you through a rotation or a fold. Narrow: banner, map, bar stacked. Wide: the
@@ -199,6 +273,7 @@ export default function Navigate() {
           // destination, also once arrived (P84, P85); the map turns with your direction (P27).
           markers={[
             ...(destination ? [{ id: 'destination', lngLat: destination, kind: 'end' as const }] : []),
+            ...nav.stops.map((x, i) => ({ id: `stop-${i}`, lngLat: x.location, kind: 'poi' as const, label: x.name })),
             ...(nav.position ? [{ id: 'you', lngLat: nav.position, kind: 'position' as const }] : []),
           ]}
           follow={nav.position ? { at: nav.position, headingDeg: nav.headingDeg } : null}
@@ -228,7 +303,9 @@ export default function Navigate() {
           </View>
         ) : null}
       </View>
-      {confirming && !arrived ? (
+      {addingStop && canAddStop && !confirming ? (
+        <AddStop nav={nav} onClose={() => setAddingStop(false)} style={[panel, sideBySide && { marginTop: 'auto' }]} />
+      ) : confirming && !arrived ? (
         <View accessibilityLiveRegion="polite" style={[{ padding: space[4], gap: space[3], backgroundColor: t.surface }, panel, sideBySide && { marginTop: 'auto' }]}>
           <Text style={{ color: t.text, fontSize: 18, fontWeight: '700' }}>End this trip?</Text>
           <Text style={{ color: t.text2 }}>Directions stop, and the trip so far is kept.</Text>
@@ -254,7 +331,13 @@ export default function Navigate() {
           )}
           {/* Muted is kept trip to trip: say so, or a trip starts silent with nothing to say why. */}
           {nav.muted && !arrived ? <Text style={{ color: t.text2 }}>Voice directions are off</Text> : null}
+          {nav.stops.length > 0 && !arrived ? <Text style={{ color: t.text2 }} numberOfLines={1}>{`Stopping at ${nav.stops.map((x) => x.name).join(', then ')}`}</Text> : null}
         </View>
+        {canAddStop ? (
+          <Press accessibilityRole="button" accessibilityLabel="Add a stop" onPress={() => setAddingStop(true)} style={({ hovered }) => ({ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: hovered ? t.surface3 : 'transparent' })}>
+            <MapPinPlus size={24} color={t.text} />
+          </Press>
+        ) : null}
         <Press accessibilityRole="button" accessibilityLabel={nav.muted ? 'Unmute voice' : 'Mute voice'} onPress={() => nav.setMuted(!nav.muted)} style={({ hovered }) => ({ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: hovered ? t.surface3 : 'transparent' })}>
           {nav.muted ? <VolumeX size={24} color={t.text2} /> : <Volume2 size={24} color={t.text} />}
         </Press>

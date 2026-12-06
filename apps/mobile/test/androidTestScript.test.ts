@@ -45,6 +45,10 @@ describe('test-android-native.sh', () => {
     expect(text.indexOf('jacocoCarCoverageVerification')).toBeLessThan(text.indexOf('coverage-android'));
   });
 
+  it('keeps Robolectric\'s Android jars between runs, so Maven Central isn\'t asked every time', () => {
+    expect(text).toContain('-v wayfinder-robolectric:/root/.m2');
+  });
+
   it('puts this machine\'s node_modules back whether or not the tests pass', () => {
     expect(text).toContain('|| status=$?');
     expect(text.indexOf('|| status=$?')).toBeLessThan(text.indexOf('pnpm install --frozen-lockfile >/dev/null'));

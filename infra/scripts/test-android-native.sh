@@ -6,7 +6,9 @@
 # Usage: test-android-native.sh [gradle test args], e.g. --tests '*HomeScreenTest'
 # The install and prebuild only run when the lockfile, app.json or the car module's build.gradle
 # changed since the last run (apps/mobile/android/.prepare-stamp); Gradle's cache is kept in
-# .gradle-docker. With a filter, only those tests run.
+# .gradle-docker, and the Android jars Robolectric downloads (from Maven Central, a few hundred MB)
+# in the wayfinder-robolectric volume, so they come down once rather than on every run, which
+# Maven Central answers with "too many requests". With a filter, only those tests run.
 set -eu
 [ "${1:-}" = -- ] && shift
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -24,6 +26,7 @@ status=0
 docker run --rm -t \
   -v "$ROOT":/workspace -w /workspace \
   -v wayfinder-apk-pnpm-store:/pnpm-store \
+  -v wayfinder-robolectric:/root/.m2 \
   -e STAMP="$STAMP" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e CI=1 \
   -e GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" \
   "$IMAGE" sh -c '

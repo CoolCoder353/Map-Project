@@ -18,6 +18,11 @@ describe('phrasing', () => {
     const ins = { sign: 2, text: 'Turn right onto Main St', streetName: 'Main St', distanceM: 1, durationS: 1, interval: [0, 1] as [number, number] };
     expect(announcementText(ins, 200)).toBe('In 200 metres, turn right onto Main St');
     expect(announcementText(ins, null)).toBe('Turn right onto Main St');
+    const via = { ...ins, sign: 5, text: 'Waypoint 1' };
+    expect(announcementText(via, 300)).toBe('In 300 metres, you will reach a waypoint');
+    // A stop added during the trip is said by its name.
+    expect(announcementText({ ...via, stopName: 'Shell Hawthorne' }, 300)).toBe('In 300 metres, you will reach Shell Hawthorne');
+    expect(announcementText({ ...via, stopName: 'Shell Hawthorne' }, null)).toBe('You have reached Shell Hawthorne');
     expect(announcementText({ ...ins, sign: 4 }, null)).toBe('You have arrived at your destination');
   });
 });

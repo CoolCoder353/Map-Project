@@ -4,7 +4,7 @@ import { timerHold } from '../src/lib/keepTimers';
 import { startNavigationLocation } from '../src/nav/navigationLocation';
 import { waitFor } from '@testing-library/react-native';
 import * as Speech from 'expo-speech';
-import { ARRIVED_END_MS, FIRST_FIX_WAIT_MS, navigation, RECORD_MAX_ACCURACY_M, REROUTE_RETRY_MAX_MS, REROUTE_RETRY_MS, REROUTE_TIMEOUT_MS, TRAVELLED_MAX_POINTS, TURNAROUND_GRACE_MS, viaStillWorthIt } from '../src/nav/navigationService';
+import { ARRIVED_END_MS, FIRST_FIX_WAIT_MS, navigation, RECORD_MAX_ACCURACY_M, REROUTE_RETRY_MAX_MS, REROUTE_RETRY_MS, REROUTE_TIMEOUT_MS, STOP_FAILED, STOP_NEEDS_POSITION, STOP_WHILE_REROUTING, TOO_MANY_STOPS, TRAVELLED_MAX_POINTS, TURNAROUND_GRACE_MS, viaStillWorthIt, withStopNames } from '../src/nav/navigationService';
 import { isNavigationRecording } from '../src/tracking/navigationRecording';
 import { fake, resetFakes, route } from './fakes';
 
@@ -64,6 +64,9 @@ jest.mock('@wayfinder/nav', () => ({
     }
     replaceRoute(r: unknown) {
       this.currentRoute = r;
+    }
+    remainingVia() {
+      return (this.currentRoute as { viaPoints: unknown[] }).viaPoints;
     }
     tick(now: number) {
       mockTicks.push(now);
@@ -985,4 +988,121 @@ it('keeps a summary of the trip that ended, until it is dismissed or another sta
   navigation.start(route({ id: 'r2' }), { simulated: true });
   navigation.stop();
   expect(navigation.getSnapshot().ended).toBeNull(); // a test drive leaves no summary
+});
+
+describe('adding a stop during a trip', () => {
+  const shell = { name: 'Shell Hawthorne', location: [153.05, -27.45] as [number, number] };
+  /** The route by the stop, with GraphHopper's "Waypoint 1" where it is. */
+  const byShell = (over: Parameters<typeof route>[0] = {}) =>
+    route({
+      id: 'r-stop',
+      geometry: [[153.0, -27.4], shell.location, [153.1, -27.5]],
+      viaPoints: [shell.location],
+      instructions: [
+        { sign: 0, text: 'Head east on Oxford Street', streetName: 'Oxford Street', distanceM: 300, durationS: 30, interval: [0, 1] },
+        { sign: 5, text: 'Waypoint 1', streetName: '', distanceM: 0, durationS: 0, interval: [1, 1] },
+        { sign: 4, text: 'Arrive at destination', streetName: '', distanceM: 0, durationS: 0, interval: [2, 2] },
+      ],
+      ...over,
+    });
+
+  it('finds places along the rest of the trip, from where the car is and the way it’s going', async () => {
+    const items = [{ place: { id: 'f1', name: 'Shell Hawthorne', kind: 'poi', description: 'Petrol station', location: shell.location }, addedS: 120, aheadM: 2000 }];
+    fake.api.on({ 'POST api/routes/stops': () => ({ items }) });
+    navigation.start(route({ viaPoints: [[153.08, -27.48]] }));
+    await expect(navigation.findStops('fuel')).rejects.toThrow(STOP_NEEDS_POSITION);
+    await waitFor(() => expect(mockOnFix).not.toBeNull());
+    mockOnFix!(fix(153.0, -27.4, 1000));
+    mockOnFix!(fix(153.001, -27.4, 2000));
+    expect(await navigation.findStops('fuel')).toEqual(items);
+    expect(fake.api.callsTo('POST api/routes/stops')[0]!.body).toEqual({ from: [153.001, -27.4], to: [153.1, -27.5], via: [[153.08, -27.48]], kind: 'fuel', heading: expect.any(Number) });
+  });
+
+  it('goes by it: a new route, said, the stop named where it’s reached, and gone once it is', async () => {
+    fake.api.on({ 'POST api/routes/fastest': () => byShell() });
+    navigation.start(route());
+    await waitFor(() => expect(mockOnFix).not.toBeNull());
+    mockOnFix!(fix(153.0, -27.4, 1000));
+    jest.mocked(Speech.speak).mockClear();
+    await navigation.addStop(shell);
+    expect(fake.api.callsTo('POST api/routes/fastest')[0]!.body).toMatchObject({ from: [153.0, -27.4], to: [153.1, -27.5], via: [shell.location] });
+    const now = navigation.getSnapshot();
+    expect(now).toMatchObject({ route: { id: 'r-stop', kind: 'fastest' }, stops: [shell], rerouting: false, error: null });
+    expect(now.route!.instructions[1]).toMatchObject({ sign: 5, text: 'Arrive at Shell Hawthorne', stopName: 'Shell Hawthorne' });
+    expect(jest.mocked(Speech.speak).mock.calls.map((c) => c[0])).toEqual(['Stop added: Shell Hawthorne. Head east on Oxford Street']);
+    // Reached: done with.
+    mockResults.push({ state: { status: 'navigating' }, events: [{ type: 'viaReached', viaIndex: 0, at: shell.location }] });
+    mockOnFix!(fix(153.05, -27.45, 2000));
+    expect(navigation.getSnapshot().stops).toEqual([]);
+  });
+
+  it('keeps a stop through a missed turn, however far, and when skipping a detour', async () => {
+    const far: [number, number] = [153.265, -27.525]; // a detour point across town
+    let next = 0;
+    fake.api.on({ 'POST api/routes/fastest': () => (next++ === 0 ? byShell({ kind: 'explore', viaPoints: [shell.location, far] }) : route({ id: `r-${next}`, viaPoints: [shell.location] })) });
+    navigation.start(route({ kind: 'explore', viaPoints: [far] }));
+    await waitFor(() => expect(mockOnFix).not.toBeNull());
+    mockOnFix!(fix(153.0, -27.4, 1000));
+    await navigation.addStop(shell);
+    expect(fake.api.callsTo('POST api/routes/fastest')[0]!.body).toMatchObject({ via: [shell.location, far] });
+    expect(navigation.getSnapshot().route?.kind).toBe('explore');
+    // Off the route far from the detour: the detour point goes, the stop stays.
+    mockResults.push({ state: { status: 'offRoute' }, events: [{ type: 'offRoute', from: [153.0251, -27.4698], to: [152.966, -27.62], remainingVia: [shell.location, far] }] });
+    mockOnFix!(fix(153.0251, -27.4698, 2000));
+    await waitFor(() => expect(navigation.getSnapshot().route?.id).toBe('r-2'));
+    expect(fake.api.callsTo('POST api/routes/fastest')[1]!.body).toMatchObject({ via: [shell.location] });
+    expect(navigation.getSnapshot().stops).toEqual([shell]);
+  });
+
+  it('keeps a stop when the detour is skipped', async () => {
+    const far: [number, number] = [153.265, -27.525];
+    let next = 0;
+    fake.api.on({ 'POST api/routes/fastest': () => (next++ === 0 ? byShell({ kind: 'explore', viaPoints: [shell.location, far] }) : route({ id: 'r-direct', viaPoints: [shell.location] })) });
+    navigation.start(route({ kind: 'explore', viaPoints: [far] }));
+    await waitFor(() => expect(mockOnFix).not.toBeNull());
+    mockOnFix!(fix(153.0, -27.4, 1000));
+    await navigation.addStop(shell);
+    navigation.skipDetour();
+    await waitFor(() => expect(navigation.getSnapshot().route?.id).toBe('r-direct'));
+    expect(fake.api.callsTo('POST api/routes/fastest')[1]!.body).toMatchObject({ via: [shell.location] });
+  });
+
+  it('says so when it can’t be added, and the trip goes on as it was', async () => {
+    fake.api.on({ 'POST api/routes/fastest': () => Promise.reject(new Error('offline')) });
+    navigation.start(route({ id: 'r-before' }));
+    await expect(navigation.addStop(shell)).rejects.toThrow(STOP_NEEDS_POSITION);
+    await waitFor(() => expect(mockOnFix).not.toBeNull());
+    mockOnFix!(fix(153.0, -27.4, 1000));
+    await expect(navigation.addStop(shell)).rejects.toThrow(STOP_FAILED);
+    expect(navigation.getSnapshot()).toMatchObject({ route: { id: 'r-before' }, stops: [], rerouting: false, error: null });
+    // Not asked for again by itself.
+    mockOnFix!(fix(153.001, -27.4, 2000 + REROUTE_RETRY_MS));
+    expect(fake.api.callsTo('POST api/routes/fastest')).toHaveLength(1);
+  });
+
+  it('turns one away while a new route is coming, and past the most a trip can take', async () => {
+    let answer: (r: unknown) => void = () => undefined;
+    fake.api.on({ 'POST api/routes/fastest': () => new Promise((resolve) => (answer = resolve)) });
+    navigation.start(route());
+    await waitFor(() => expect(mockOnFix).not.toBeNull());
+    mockOnFix!(fix(153.0, -27.4, 1000));
+    const first = navigation.addStop(shell);
+    await expect(navigation.addStop({ name: 'Ampol', location: [153.06, -27.46] })).rejects.toThrow(STOP_WHILE_REROUTING);
+    answer(byShell());
+    await first;
+    navigation.stop();
+
+    const five = Array.from({ length: 5 }, (_, i) => [153.01 * (i + 1), -27.4] as [number, number]);
+    navigation.start(route({ viaPoints: five }));
+    await waitFor(() => expect(mockOnFix).not.toBeNull());
+    mockOnFix!(fix(153.0, -27.4, 1000));
+    await expect(navigation.findStops('coffee')).rejects.toThrow(TOO_MANY_STOPS);
+    await expect(navigation.addStop(shell)).rejects.toThrow(TOO_MANY_STOPS);
+  });
+
+  it('names only a stop’s arrival, not a detour point’s', () => {
+    const r = byShell({ viaPoints: [shell.location] });
+    expect(withStopNames(r, [])).toBe(r);
+    expect(withStopNames(r, [{ name: 'Elsewhere', location: [152.0, -27.0] }]).instructions[1]).toEqual(r.instructions[1]);
+  });
 });

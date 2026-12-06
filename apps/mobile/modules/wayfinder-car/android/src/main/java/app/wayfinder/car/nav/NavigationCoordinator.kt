@@ -12,6 +12,7 @@ import app.wayfinder.car.bridge.NavStatus
 import app.wayfinder.car.map.MapPictures
 import app.wayfinder.car.map.MapScenes
 import app.wayfinder.car.map.TripTrail
+import app.wayfinder.car.screens.DuringTrip
 import app.wayfinder.car.screens.NavigationScreen
 import app.wayfinder.car.screens.RoutePreviewScreen
 
@@ -108,6 +109,8 @@ class NavigationCoordinator(
       if (!testDriveStarting) testDrive = false
       notifications.cancel()
       navManager.navigationEnded()
+      // Add stop's lists, open when the trip ended, go with the directions under them.
+      while (screens.stackSize > 0 && screens.top is DuringTrip) screens.pop()
       if (driving()) screens.pop()
       // Directions gone without the car asking and before arriving: the phone ended them, or its
       // app restarted. Say so, rather than leave the driver at Home wondering (C63, C71).

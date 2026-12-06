@@ -36,7 +36,7 @@ export type NavEvent =
   | { type: 'warn'; text: string; kind: HazardKind | 'limit_drop' }
   /** The speed has just gone over the limit shown (by OVER_LIMIT_BY_KMH), for a chime. Once each time, until back under it. */
   | { type: 'overLimit'; limitKmh: number }
-  | { type: 'viaReached'; viaIndex: number }
+  | { type: 'viaReached'; viaIndex: number; at: LngLat }
   | { type: 'offRoute'; from: LngLat; to: LngLat; remainingVia: LngLat[] }
   | { type: 'backOnRoute' }
   | { type: 'arrived' };
@@ -141,6 +141,11 @@ export class NavigationSession {
 
   get snapshot(): NavState {
     return this.state;
+  }
+
+  /** The route's via points not yet reached, in order. */
+  remainingVia(): LngLat[] {
+    return this.route.viaPoints.filter((_, i) => !this.viaPassed.has(i));
   }
 
   /** Swap in a rerouted route; announcements and progress restart, passed vias stay passed. */
@@ -389,7 +394,7 @@ export class NavigationSession {
     this.viaProgress.forEach((vp, i) => {
       if (!this.viaPassed.has(i) && progress >= vp - 20) {
         this.viaPassed.add(i);
-        events.push({ type: 'viaReached', viaIndex: i + this.viaOffset });
+        events.push({ type: 'viaReached', viaIndex: i + this.viaOffset, at: this.route.viaPoints[i]! });
       }
     });
 

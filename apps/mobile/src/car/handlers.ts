@@ -1,5 +1,6 @@
 import { type CopyCatalog, copyFor } from '@wayfinder/shared/copy';
 import { haversineM, type LngLat } from '@wayfinder/shared/geo';
+import { addedTimeLabel } from '@wayfinder/shared/stops';
 import { exploreTitles, formatDistanceShort, formatDuration } from '@wayfinder/nav';
 import { DiscoverResponseSchema, ReverseResponseSchema, ExploreRouteResponseSchema, type FeedbackCreate, type Place, PlannedRouteListSchema, RouteSchema, PublicConfigSchema, type Route, SavedPlaceListSchema, SearchResponseSchema, SpeedLimitResponseSchema } from '@wayfinder/shared/schemas';
 import Constants from 'expo-constants';
@@ -367,6 +368,31 @@ export const carHandlers: CarHandlers = {
   async carSession(params) {
     if (CarParams.carSession.parse(params).active) timerHold.hold(TIMERS_FOR_CAR);
     else timerHold.release(TIMERS_FOR_CAR);
+    return {};
+  },
+
+  /**
+   * "Add stop": places of a kind along the rest of the trip, least time added first, each with the
+   * time it adds and how far ahead it is. Shown as search results are, numbered on the map.
+   */
+  async stopsAlong(params) {
+    const { kind } = CarParams.stopsAlong.parse(params);
+    const found = await navigation.findStops(kind);
+    return {
+      places: found.slice(0, MAX_ROWS).map<CarPlace>((o) => ({
+        id: o.place.id,
+        name: o.place.name,
+        detail: `${addedTimeLabel(o.addedS)} · ${formatDistanceShort(o.aheadM)} ahead`,
+        location: o.place.location,
+        distanceM: o.aheadM,
+        address: o.place.context ?? null,
+      })),
+    };
+  },
+
+  async addStop(params) {
+    const { name, location } = CarParams.addStop.parse(params);
+    await navigation.addStop({ name, location });
     return {};
   },
 

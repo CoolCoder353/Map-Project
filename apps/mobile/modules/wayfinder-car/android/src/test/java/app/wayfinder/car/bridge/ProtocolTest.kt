@@ -50,6 +50,12 @@ class ProtocolTest {
     assertEquals(CarSpeedLimit(null, false, null), Protocol.speedLimit(JSONObject("{\"kmh\":null,\"estimated\":false,\"road\":null}")))
   }
 
+  /** The car lists the kinds of stop itself: the phone's, in its order and words (carProtocol.test.ts checks the phone's side). */
+  @Test fun stopKindsAreThePhones() {
+    val kinds = fixture("stop-kinds.json").getJSONArray("kinds")
+    assertEquals((0 until kinds.length()).map { kinds.getJSONObject(it).let { k -> StopKind(k.getString("id"), k.getString("label")) } }, StopKinds.ALL)
+  }
+
   @Test fun places() {
     val p = Protocol.places(fixture("places.json"))
     assertEquals(listOf("Mt Coot-tha Lookout", "Queen Street Mall"), p.map { it.name })

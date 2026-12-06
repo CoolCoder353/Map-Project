@@ -15,6 +15,10 @@ interface CarApi {
   fun speedLimit(at: LngLat, headingDeg: Double?, done: (Result<CarSpeedLimit>) -> Unit)
   /** The car's own position, from its GNSS: for when the phone can't say where it is. Nothing comes back. */
   fun location(fix: CarFix)
+  /** "Add stop": places of [kind] (one of [StopKinds.ALL]) along the rest of the trip, least time added first. */
+  fun stopsAlong(kind: String, done: (Result<List<CarPlace>>) -> Unit)
+  /** Go by [place] on the way: the trip reroutes with it as a stop. */
+  fun addStop(place: CarPlace, done: (Result<Unit>) -> Unit)
   fun stop()
   fun setMuted(muted: Boolean)
   /** The car app opened or closed: it needs the phone's JavaScript timers while open. Nothing comes back. */

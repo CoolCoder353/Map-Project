@@ -1,6 +1,7 @@
 import { type NavEvent, NavigationSession, type NavState } from '@wayfinder/nav';
 import { type LngLat, bearingDeg, haversineM, lineLengthM } from '@wayfinder/shared/geo';
-import { type Route, RouteSchema } from '@wayfinder/shared/schemas';
+import { type Route, RouteSchema, type StopOption, StopsResponseSchema } from '@wayfinder/shared/schemas';
+import { type StopKind, insertStop } from '@wayfinder/shared/stops';
 import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
@@ -68,6 +69,18 @@ const NO_FIX_YET = 'Still finding where you are. When it’s safe, check that lo
 const MOVING_MPS = 2;
 /** How far to have moved before the direction of travel is worked out from position alone. */
 const HEADING_FROM_MOVEMENT_M = 20;
+/** The most via points a route can have (the server's limit): a detour's and the stops added. */
+export const MAX_VIA = 5;
+export const TOO_MANY_STOPS = 'This trip has as many stops as it can take.';
+export const STOP_NEEDS_POSITION = 'Still finding where you are. Try again in a moment.';
+export const STOP_WHILE_REROUTING = 'Finding a new route. Try again in a moment.';
+export const STOP_FAILED = 'Couldn’t add that stop. Try again.';
+
+/** A stop added during the trip, until it's reached. */
+export interface TripStop {
+  name: string;
+  location: LngLat;
+}
 
 export interface NavSnapshot {
   /** A trip is being followed (the phone's Navigate screen, the car, or both). */
@@ -91,6 +104,8 @@ export interface NavSnapshot {
   simulated: boolean;
   /** The trip that last ended, for a summary and a way to pick it up again (P23, P63, P97). Null during a trip. */
   ended: EndedTrip | null;
+  /** Stops added during this trip and not yet reached, in the order the route meets them. */
+  stops: TripStop[];
 }
 
 /** A trip that has ended: what it was, how it ended, and how far it went. */
@@ -134,6 +149,16 @@ export interface NavigationService {
    */
   skipDetour(): void;
   /**
+   * Places of [kind] along the rest of the trip, with the time each adds, least first. Rejects with
+   * a message to show when it can't ask (no position yet, too many stops) or the server can't answer.
+   */
+  findStops(kind: StopKind): Promise<StopOption[]>;
+  /**
+   * Go by [stop] on the way: a new route from here with it among the via points, said as "Stop added".
+   * Rejects with a message to show if it can't be added; the trip carries on as it was.
+   */
+  addStop(stop: TripStop): Promise<void>;
+  /**
    * `source` 'simulation' is the test drive's own fixes: the only ones a test drive follows. 'car' is
    * the car's own location: while it comes (within [CAR_FIX_AFTER_MS]), the phone's are set aside.
    */
@@ -164,6 +189,7 @@ const IDLE: NavSnapshot = {
   travelled: [],
   ended: null,
   simulated: false,
+  stops: [],
 };
 
 /**
@@ -180,6 +206,23 @@ export function viaStillWorthIt(from: LngLat, to: LngLat, via: LngLat[]): LngLat
     if (length <= allowed) kept.push(v);
   }
   return kept;
+}
+
+const samePlace = (a: LngLat, b: LngLat) => haversineM(a, b) < 1;
+
+/** [route] with each stop's arrival named, so it's said as "You have reached Shell Hawthorne". */
+export function withStopNames(route: Route, stops: readonly TripStop[]): Route {
+  if (stops.length === 0) return route;
+  return {
+    ...route,
+    instructions: route.instructions.map((ins) => {
+      if (ins.sign !== 5) return ins;
+      const at = route.geometry[Math.min(ins.interval[0], route.geometry.length - 1)]!;
+      // The stop nearest where the instruction is, if it's there (a detour's point isn't a stop).
+      const stop = stops.find((s) => haversineM(s.location, at) < 200);
+      return stop ? { ...ins, text: `Arrive at ${stop.name}`, stopName: stop.name } : ins;
+    }),
+  };
 }
 
 /** Speed between two fixes however far apart in time, or null if they're at the same moment. */
@@ -322,14 +365,15 @@ export function createNavigationService(): NavigationService {
    * A new route from here. It stays the kind of trip it was (an explore route stays one, its
    * remaining detour points kept), unless `kind` says otherwise, as skipping the detour does.
    */
-  async function reroute(from: LngLat, to: LngLat, via: LngLat[], kind?: Route['kind']) {
+  async function reroute(from: LngLat, to: LngLat, via: LngLat[], kind?: Route['kind'], adding?: TripStop) {
     const current = session;
     if (!current || reroutingNow) return;
     const attempt = ++rerouteAttempt;
     turnaroundFrom = null;
     reroutingNow = true;
     reroutingSince = Date.now();
-    pendingReroute = { to, via, at: reroutingSince, ...(kind ? { kind } : {}) };
+    // A stop that can't be added isn't asked for again: the driver is told, and the trip goes on.
+    if (!adding) pendingReroute = { to, via, at: reroutingSince, ...(kind ? { kind } : {}) };
     set({ rerouting: true });
     // Navigation ended, or this attempt was given up on, while waiting.
     const stale = () => session !== current || attempt !== rerouteAttempt;
@@ -340,10 +384,11 @@ export function createNavigationService(): NavigationService {
       if (stale()) return;
       rerouteFailures = 0;
       // With no detour points left it is just the fastest way now.
-      const next: Route = { ...fresh, kind: kind ?? (via.length === 0 && current.currentRoute.kind === 'explore' ? 'fastest' : current.currentRoute.kind) };
+      const stops = adding ? [...snap.stops, adding].filter((s) => via.some((v) => samePlace(v, s.location))).sort((a, b) => via.findIndex((v) => samePlace(v, a.location)) - via.findIndex((v) => samePlace(v, b.location))) : snap.stops;
+      const next: Route = withStopNames({ ...fresh, kind: kind ?? (via.length === 0 && current.currentRoute.kind === 'explore' ? 'fastest' : current.currentRoute.kind) }, stops);
       current.replaceRoute(next);
       pendingReroute = null;
-      set({ route: next, error: null });
+      set({ route: next, error: null, stops });
       const first = next.instructions[0];
       // Only a route asked for with the car's heading says "turn around when you can"; without one a
       // U-turn is just the best way from here, and the driver may do it at once.
@@ -353,8 +398,16 @@ export function createNavigationService(): NavigationService {
       if (!alreadyTold) turnaroundSince = turnaround ? Date.now() : null;
       turnaroundFrom = turnaround ? from : null;
       // Say what to do next, not just that something changed.
-      if (!alreadyTold) speak(first?.text ? `Route updated. ${first.text}` : 'Route updated');
-    } catch {
+      const changed = adding ? `Stop added: ${adding.name}` : 'Route updated';
+      if (!alreadyTold || adding) speak(first?.text ? `${changed}. ${first.text}` : changed);
+    } catch (e) {
+      if (adding) {
+        if (!stale()) {
+          reroutingNow = false;
+          set({ rerouting: false });
+        }
+        throw e;
+      }
       if (!stale()) {
         rerouteFailures++;
         set({ error: REROUTE_FAILED });
@@ -371,7 +424,44 @@ export function createNavigationService(): NavigationService {
     const nav = session;
     const here = snap.position;
     if (!nav || !here || nav.currentRoute.kind !== 'explore' || snap.rerouting) return;
-    void reroute(here, nav.currentRoute.geometry.at(-1)!, [], 'fastest');
+    // The detour's points go; stops added on the way stay.
+    void reroute(here, nav.currentRoute.geometry.at(-1)!, nav.remainingVia().filter(isStop), 'fastest');
+  }
+
+  const isStop = (v: LngLat) => snap.stops.some((s) => samePlace(s.location, v));
+
+  /** The via points still worth going to from [from]: every stop added, and a detour's while worth it. */
+  function viaToKeep(from: LngLat, to: LngLat, remaining: LngLat[]): LngLat[] {
+    const detour = viaStillWorthIt(from, to, remaining.filter((v) => !isStop(v)));
+    return remaining.filter((v) => isStop(v) || detour.some((d) => samePlace(d, v)));
+  }
+
+  /** Where the trip asks from, and what it has ahead, for finding and adding stops. */
+  function stopContext(): { nav: NavigationSession; here: LngLat; to: LngLat; via: LngLat[]; heading: { heading?: number } } {
+    const nav = session;
+    const here = snap.position;
+    if (!nav || !here) throw new Error(STOP_NEEDS_POSITION);
+    const heading = travelHeading !== null ? { heading: travelHeading } : {};
+    return { nav, here, to: nav.currentRoute.geometry.at(-1)!, via: nav.remainingVia(), heading };
+  }
+
+  async function findStops(kind: StopKind): Promise<StopOption[]> {
+    const { here, to, via, heading } = stopContext();
+    if (via.length >= MAX_VIA) throw new Error(TOO_MANY_STOPS);
+    const res = await api.request('api/routes/stops', { method: 'POST', body: { from: here, to, via, kind, ...heading }, schema: StopsResponseSchema });
+    return res.items;
+  }
+
+  async function addStop(stop: TripStop): Promise<void> {
+    const { nav, here, to, via } = stopContext();
+    if (via.length >= MAX_VIA) throw new Error(TOO_MANY_STOPS);
+    if (reroutingNow) throw new Error(STOP_WHILE_REROUTING);
+    const withIt = insertStop(nav.currentRoute.geometry, via, stop.location);
+    try {
+      await reroute(here, to, withIt, undefined, stop);
+    } catch {
+      throw new Error(STOP_FAILED);
+    }
   }
 
   /** Stop waiting for a new route that hasn't come; ask again a little later if still off route. */
@@ -397,6 +487,8 @@ export function createNavigationService(): NavigationService {
         arrivedAt = Date.now();
         later(ARRIVED_END_MS, () => endIfArrived());
       }
+      // A stop reached is done with: it isn't kept through a new route.
+      if (e.type === 'viaReached' && isStop(e.at)) set({ stops: snap.stops.filter((s) => !samePlace(s.location, e.at)) });
       if (e.type === 'backOnRoute') {
         pendingReroute = null;
         turnaroundSince = null;
@@ -406,8 +498,8 @@ export function createNavigationService(): NavigationService {
       if (e.type === 'offRoute') {
         // Told to turn around and not yet able to: asking again now would only say the same.
         if (turnaroundSince !== null && Date.now() - turnaroundSince < TURNAROUND_GRACE_MS) {
-          pendingReroute = { to: e.to, via: viaStillWorthIt(e.from, e.to, e.remainingVia), at: turnaroundSince + TURNAROUND_GRACE_MS - REROUTE_RETRY_MS };
-        } else void reroute(e.from, e.to, viaStillWorthIt(e.from, e.to, e.remainingVia));
+          pendingReroute = { to: e.to, via: viaToKeep(e.from, e.to, e.remainingVia), at: turnaroundSince + TURNAROUND_GRACE_MS - REROUTE_RETRY_MS };
+        } else void reroute(e.from, e.to, viaToKeep(e.from, e.to, e.remainingVia));
       }
     }
   }
@@ -682,6 +774,8 @@ export function createNavigationService(): NavigationService {
     setMuted,
     setLimitChime,
     skipDetour,
+    findStops,
+    addStop,
     getSnapshot: () => snap,
     subscribe(listener) {
       listeners.add(listener);
