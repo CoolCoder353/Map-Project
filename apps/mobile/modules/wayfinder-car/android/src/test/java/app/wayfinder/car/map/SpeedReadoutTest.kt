@@ -20,20 +20,13 @@ class SpeedReadoutTest {
     assertFalse("no speed known", SpeedReadout.over(60, null))
   }
 
-  /** Over the limit, the whole box goes red, and one chime sounds until back under (C69). */
+  /**
+   * Over the limit, the whole box goes red (C69). The chime that goes with it comes from the phone's
+   * navigation (packages/nav's overLimit event, played by NavVoice.chime), the same in the car and
+   * on the phone.
+   */
   @Test fun goingOverTheLimitIsHardToMiss() {
     assertEquals(SpeedReadout.OVER_RED, SpeedReadout.boxColour(60, 70))
     assertNotEquals(SpeedReadout.OVER_RED, SpeedReadout.boxColour(60, 60))
-    var chimes = 0
-    val chime = OverLimitChime { chimes++ }
-    chime.update(60, 70, muted = false)
-    chime.update(60, 72, muted = false)
-    assertEquals("once per time over", 1, chimes)
-    chime.update(60, 55, muted = false)
-    chime.update(60, 70, muted = true)
-    assertEquals("never while muted", 1, chimes)
-    chime.update(60, 55, muted = false)
-    chime.update(60, 70, muted = false)
-    assertEquals(2, chimes)
   }
 }

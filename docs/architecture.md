@@ -159,6 +159,24 @@ routes; nothing user-facing shows them.
   counting down from the usual wait; the navigation service asks the engine every second, so the
   count goes on with no fixes coming.
   Only drives that still stand count, as for speeds; passes go with their trip and after 180 days.
+- **What to warn of** (`packages/shared/src/hazards.ts`, `hazardsAlongRoute`): driving routes get
+  `hazards` from `road_hazards` (points: level crossings, speed humps, fords, floodways, speed and
+  red-light cameras) and `way_hazards` (whole roads: fords, floodways, one-lane bridges, curves with
+  an advised speed), all from OpenStreetMap. A point counts within 12 m of the route (a camera
+  within 30 m, and only facing the way the route goes), except a crossing, hump or ford beside a
+  bridge or tunnel, which the route passes over or under. A road's hazard starts where the route
+  joins it, and a road in several ways is one. A curve counts only where it's advised below the
+  limit there, and a cluster of one kind (a street of humps) is one.
+- **Turn-by-turn warnings** (`packages/nav/src/engine.ts`): driving, each hazard is said once
+  ("Level crossing ahead", "Curve ahead, advised 45"), 12 s before it at the speed going and never
+  closer than 150 m, and so is a signposted limit about to drop ("Speed limit drops to 60 ahead").
+  A new route doesn't say again what has been said. Warnings are spoken after whatever is being
+  said rather than cutting it off. Once warned of, the nearest is shown until passed: a yellow plate
+  at the top right of the phone's Navigate screen and above the car's speed readout (`aheadOf` in
+  `src/car/navModel.ts`, `AheadView` in `CarOverlays.kt`). The engine also says when the speed
+  goes over the limit shown (by 3 km/h), once each time until back under it; the phone plays a
+  short chime for it (`NavVoice.chime`, navigation audio, so it sounds in the car too), unless
+  switched off in Settings or the voice is muted.
 - **Round trip:** loops through unexplored areas around the start. Driving loops that need a
   U-turn aren't offered, so when the first six directions leave fewer than three loops, the other
   six are tried, then the 15° directions between them. A loop that goes back over more than 15% of
@@ -194,9 +212,9 @@ URLs.
 
 `apps/worker/src/pipeline/refresh.ts`: download the extract → G-NAF (`gnaf`: asks data.gov.au for
 the current release and downloads its zip, 1.9 GB, only when it is newer than the one in
-`gnaf/`; releases are quarterly) → GraphHopper graph → tiles → places → swap all three in. The places step also extracts traffic lights, speed-limit rules and lane
-markings (`osm-roads.ts`) into `traffic_signals`, `way_speed_rules` and `way_lanes`, swapped in the
-same way. Live data is untouched until every step succeeds. Needs about 16 GB of RAM,
+`gnaf/`; releases are quarterly) → GraphHopper graph → tiles → places → swap all three in. The places step also extracts traffic lights, speed-limit rules, lane
+markings and what to warn drivers of (`osm-roads.ts`) into `traffic_signals`, `way_speed_rules`,
+`way_lanes`, `road_hazards` and `way_hazards`, swapped in the same way. Live data is untouched until every step succeeds. Needs about 16 GB of RAM,
 so a small server gets its data built elsewhere ([deploy-small-server.md](deploy-small-server.md)).
 
 ### Admin and monitoring
@@ -341,7 +359,8 @@ It ends with the trip (Done, or the car session closing).
 **The map while driving.** The car's position is a view fixed where the camera keeps the car
 (`SceneLayout.followPoint`), not a dot on the map, so it stays still while the map glides under it
 from fix to fix. Beside it, the speed limit as Australian signs show it (on the route only) and the
-car's speed, red when over (`CarOverlays.kt`). The road driven so far is drawn too: the coordinator
+car's speed, red when over (`CarOverlays.kt`), and above them what's ahead to watch for, once
+warned of (`AheadView`). The road driven so far is drawn too: the coordinator
 keeps it (`TripTrail`), since after a reroute the route line starts where the car is. On car API
 level 2 and up the map has pan, zoom and (once moved) re-centre buttons (`MapControls`,
 `FollowCamera`); a drag stops it following until Re-centre. The map's styles are asked for when

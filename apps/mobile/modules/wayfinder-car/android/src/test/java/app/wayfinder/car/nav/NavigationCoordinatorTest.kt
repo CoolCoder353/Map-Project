@@ -222,16 +222,6 @@ class NavigationCoordinatorTest {
     assertEquals(1, said.size)
   }
 
-  /** Over the limit: one chime, not while muted (C69). */
-  @Test fun chimesOnceForGoingOverTheLimit() {
-    var chimes = 0
-    val c = NavigationCoordinator(carContext, api, RecordingScenes(), ManeuverIcons(carContext), chime = { chimes++ })
-    c.attach()
-    api.pushNav(Samples.nav().copy(speedLimitKmh = 60, speedKmh = 70))
-    api.pushNav(Samples.nav().copy(speedLimitKmh = 60, speedKmh = 72))
-    assertEquals(1, chimes)
-  }
-
   /** End and Mute on the notification, without opening the app (P89). */
   @Test fun theNotificationOffersMuteAndEnd() {
     assertEquals("Mute" to "End", NavNotifications.actionLabels(Samples.nav()))

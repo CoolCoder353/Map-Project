@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
+import app.wayfinder.car.nav.distanceText
 
 /** What the speed readout in the car says; drawing is [SpeedView]'s. */
 object SpeedReadout {
@@ -22,20 +23,6 @@ object SpeedReadout {
   fun boxColour(limitKmh: Int?, speedKmh: Int?): Int = if (over(limitKmh, speedKmh)) OVER_RED else 0xE6202124.toInt()
 
   const val OVER_RED = 0xFFC5221F.toInt()
-}
-
-/**
- * One short chime each time the car goes over the limit, not again until it has been back under
- * it: only the digits turning red was easy to miss (C69). Never while directions are muted.
- */
-class OverLimitChime(private val chime: () -> Unit) {
-  private var over = false
-
-  fun update(limitKmh: Int?, speedKmh: Int?, muted: Boolean) {
-    val now = SpeedReadout.over(limitKmh, speedKmh)
-    if (now && !over && !muted) chime()
-    over = now
-  }
 }
 
 /**
@@ -98,6 +85,87 @@ class SpeedView(context: Context) : View(context) {
     const val SPEED_DP = 38f
     val SIGN_RED = Color.parseColor("#d0021b")
     val ESTIMATE_GREY = Color.parseColor("#8a8f98")
+  }
+}
+
+/**
+ * What's ahead to watch for, as Australian warning signs show it (black on yellow, as on the phone's
+ * Navigate screen): its name, wrapped to fit, and how far. Drawn over the car map, above the speed
+ * readout and as wide as it.
+ */
+class AheadView(context: Context) : View(context) {
+  private val density = context.resources.displayMetrics.density
+  private var lines: List<String> = emptyList()
+  private var distance = ""
+  private var label: String? = null
+  private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+
+  val widthPx: Int get() = (WIDTH_DP * density).toInt()
+  val heightPx: Int get() = (HEIGHT_DP * density).toInt()
+
+  /** What is shown, for tests and reports: "Level crossing, 180 m", or null when nothing is. */
+  val shown: String? get() = label?.let { "$it, $distance" }
+
+  fun set(label: String?, distanceM: Double?) {
+    val distance = distanceM?.let(::distanceText) ?: ""
+    if (label == this.label && distance == this.distance) return
+    this.label = label
+    this.distance = distance
+    text.textSize = LABEL_DP * density
+    lines = label?.let { wrap(it, MAX_LINES) { line -> text.measureText(line) <= (WIDTH_DP - 2 * PAD_DP) * density } }.orEmpty()
+    visibility = if (label != null && distanceM != null) VISIBLE else GONE
+    contentDescription = shown
+    invalidate()
+  }
+
+  override fun onDraw(canvas: Canvas) {
+    if (label == null) return
+    val d = density
+    val box = RectF(0f, 0f, WIDTH_DP * d, HEIGHT_DP * d)
+    fill.style = Paint.Style.FILL
+    fill.color = SIGN_YELLOW
+    canvas.drawRoundRect(box, 8 * d, 8 * d, fill)
+    fill.style = Paint.Style.STROKE
+    fill.strokeWidth = 3 * d
+    fill.color = Color.BLACK
+    canvas.drawRoundRect(RectF(1.5f * d, 1.5f * d, box.right - 1.5f * d, box.bottom - 1.5f * d), 7 * d, 7 * d, fill)
+    fill.style = Paint.Style.FILL
+    text.color = Color.BLACK
+    text.textSize = LABEL_DP * d
+    val lineHeight = (LABEL_DP + 2) * d
+    var y = PAD_DP * d + LABEL_DP * d
+    for (line in lines) {
+      canvas.drawText(line, box.centerX(), y, text)
+      y += lineHeight
+    }
+    text.textSize = DISTANCE_DP * d
+    canvas.drawText(distance, box.centerX(), box.bottom - PAD_DP * d, text)
+  }
+
+  companion object {
+    const val WIDTH_DP = 60f
+    const val HEIGHT_DP = 66f
+    const val GAP_DP = 6f
+    private const val PAD_DP = 5f
+    private const val LABEL_DP = 10f
+    private const val DISTANCE_DP = 13f
+    private const val MAX_LINES = 3
+    val SIGN_YELLOW = Color.parseColor("#ffd200")
+
+    /**
+     * [label] in lines of whole words that each [fits], at most [maxLines]; a word too long for a
+     * line has a line of its own, and what doesn't fit in the last line ends it with "…".
+     */
+    fun wrap(label: String, maxLines: Int, fits: (String) -> Boolean): List<String> {
+      val lines = ArrayList<String>()
+      for (word in label.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+        val last = lines.lastOrNull()
+        if (last != null && fits("$last $word")) lines[lines.size - 1] = "$last $word" else lines += word
+      }
+      if (lines.size <= maxLines) return lines
+      return lines.take(maxLines - 1) + (lines[maxLines - 1] + "…")
+    }
   }
 }
 

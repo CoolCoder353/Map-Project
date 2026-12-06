@@ -2,6 +2,7 @@ import { type LngLat, bearingDeg, destination, haversineM, projectOntoSegment } 
 import { AT_LIGHTS_BEFORE_M, atNthLights } from '@wayfinder/shared/road-facts';
 import { type LightAhead, type LightTiming, lightWaitText, lightsAhead, remainingWaitS } from '@wayfinder/shared/light-timing';
 import type { Instruction, Mode, Route } from '@wayfinder/shared/schemas';
+import { type HazardKind, hazardWarning, isHazardKind } from '@wayfinder/shared/hazards';
 import { announcementText } from './phrasing.js';
 
 export interface NavFix {
@@ -31,6 +32,10 @@ export const NAV_CONFIG: Record<Mode, NavConfig> = {
 
 export type NavEvent =
   | { type: 'announce'; text: string; instructionIndex: number; thresholdM: number }
+  /** Something on the road ahead (a crossing, a camera, a curve), or the limit dropping: said, not shown as a turn. */
+  | { type: 'warn'; text: string; kind: HazardKind | 'limit_drop' }
+  /** The speed has just gone over the limit shown (by OVER_LIMIT_BY_KMH), for a chime. Once each time, until back under it. */
+  | { type: 'overLimit'; limitKmh: number }
   | { type: 'viaReached'; viaIndex: number }
   | { type: 'offRoute'; from: LngLat; to: LngLat; remainingVia: LngLat[] }
   | { type: 'backOnRoute' }
@@ -61,7 +66,22 @@ export interface NavState {
   lightsAhead: LightAhead[];
   /** Stopped at a set of lights with a known timing: about how much longer it usually takes, e.g. "Usually about 20 s more". */
   lightWait: string | null;
+  /** The nearest thing to warn of ahead, once it's close enough to have been warned of. */
+  hazardAhead: { kind: HazardKind; kmh: number | null; distanceM: number } | null;
+  /** The signposted limit drops ahead, once it's close enough to have been warned of. */
+  limitAhead: { kmh: number; distanceM: number } | null;
 }
+
+/** Over the limit by this much, so GPS wobble at the limit isn't; the phone and the car's speed readouts agree. */
+export const OVER_LIMIT_BY_KMH = 3;
+/** Warn of what's ahead this many seconds before reaching it at the speed going, */
+export const WARN_AHEAD_S = 12;
+/** but never closer than this, so there's time to hear it in slow traffic. */
+export const WARN_AHEAD_MIN_M = 150;
+/** Before the first fix with a speed, or standing still, warn this far ahead. */
+const WARN_AHEAD_DEFAULT_M = 250;
+/** Passed this far, a hazard is behind you. */
+const HAZARD_PASSED_M = 10;
 
 /** Slower than this is stopped, for the wait at the lights. */
 const STOPPED_MPS = 0.8;
@@ -92,6 +112,17 @@ export class NavigationSession {
   /** The last fix followed on the route, for telling a car standing still from one still moving. */
   private lastFix: NavFix | null = null;
   private announced = new Set<string>();
+  /** What to warn of, by how far along the route it is. */
+  private hazardsAt: Array<{ m: number; kind: HazardKind; kmh: number | null; key: string }> = [];
+  /** Where the signposted limit drops, by how far along the route. */
+  private limitDropsAt: Array<{ m: number; kmh: number; key: string }> = [];
+  /**
+   * Hazards and limit drops already warned of, by kind and place: kept through a new route, so one
+   * asked for just before a camera doesn't say it again.
+   */
+  private warned = new Set<string>();
+  /** Over the limit, as of the last fix: the chime is once each time it's gone over. */
+  private overLimit = false;
   private lastSegment = 0;
   private lastProgress = 0;
   private offRouteCount = 0;
@@ -150,6 +181,26 @@ export class NavigationSession {
     }
     this.lightsAt = (route.trafficSignals ?? []).filter((s) => s.kind !== 'ramp_meter').map((s) => this.cum[Math.min(s.index, this.cum.length - 1)]!);
     this.timedLights = (route.trafficSignals ?? []).flatMap((s) => (s.timing ? [{ m: this.cum[Math.min(s.index, this.cum.length - 1)]!, timing: s.timing }] : []));
+    const placeKey = (index: number) => {
+      const p = route.geometry[Math.min(index, route.geometry.length - 1)]!;
+      return `${p[0].toFixed(4)},${p[1].toFixed(4)}`;
+    };
+    const car = route.mode === 'car';
+    this.hazardsAt = car
+      ? (route.hazards ?? []).flatMap((h) =>
+          isHazardKind(h.kind) ? [{ m: this.cum[Math.min(h.index, this.cum.length - 1)]!, kind: h.kind, kmh: h.kmh ?? null, key: `${h.kind}@${placeKey(h.index)}` }] : [],
+        )
+      : [];
+    // Where one signposted limit gives way straight to a lower one.
+    const runs = [...(route.speedLimits ?? [])].sort((a, b) => a.from - b.from);
+    this.limitDropsAt = car
+      ? runs.flatMap((r, i) => {
+          const before = runs[i - 1];
+          return before && before.to === r.from && r.kmh < before.kmh
+            ? [{ m: this.cum[Math.min(r.from, this.cum.length - 1)]!, kmh: r.kmh, key: `limit${r.kmh}@${placeKey(r.from)}` }]
+            : [];
+        })
+      : [];
     this.stoppedSince = null;
     this.lastFix = null;
     this.announced = new Set();
@@ -178,7 +229,61 @@ export class NavigationSession {
       speedLimitEstimated: false,
       lightsAhead: lightsAhead(this.route, this.cum, 0, Date.now()),
       lightWait: null,
+      hazardAhead: null,
+      limitAhead: null,
     };
+  }
+
+  /** How far ahead to warn at this speed (metres a second, null when unknown). */
+  private warnAheadM(speedMps: number | null | undefined): number {
+    if (speedMps === null || speedMps === undefined || !Number.isFinite(speedMps) || speedMps <= STOPPED_MPS) return WARN_AHEAD_DEFAULT_M;
+    return Math.max(WARN_AHEAD_MIN_M, speedMps * WARN_AHEAD_S);
+  }
+
+  /**
+   * Warn of each hazard and limit drop once, as it comes within warning distance; and say which is
+   * nearest ahead, for the screens.
+   */
+  private warnings(progress: number, speedMps: number | null | undefined, events: NavEvent[]): Pick<NavState, 'hazardAhead' | 'limitAhead'> {
+    const within = this.warnAheadM(speedMps);
+    let hazardAhead: NavState['hazardAhead'] = null;
+    for (const h of this.hazardsAt) {
+      const d = h.m - progress;
+      if (d < -HAZARD_PASSED_M || d > within) continue;
+      if (!hazardAhead) hazardAhead = { kind: h.kind, kmh: h.kmh, distanceM: Math.max(0, d) };
+      if (d <= 0 || this.warned.has(h.key)) continue;
+      this.warned.add(h.key);
+      events.push({ type: 'warn', text: hazardWarning(h), kind: h.kind });
+    }
+    let limitAhead: NavState['limitAhead'] = null;
+    for (const l of this.limitDropsAt) {
+      const d = l.m - progress;
+      if (d <= 0 || d > within) continue;
+      limitAhead ??= { kmh: l.kmh, distanceM: d };
+      if (this.warned.has(l.key)) continue;
+      this.warned.add(l.key);
+      events.push({ type: 'warn', text: `Speed limit drops to ${l.kmh} ahead`, kind: 'limit_drop' });
+    }
+    return { hazardAhead, limitAhead };
+  }
+
+  /**
+   * The chime: once as the speed goes over the limit shown (a guessed one too, as its readout turns
+   * red alike), again only after coming back under it.
+   */
+  private overLimitEvent(fix: NavFix, limit: { kmh: number | null }, events: NavEvent[]) {
+    const speed = fix.speedMps;
+    if (limit.kmh === null || speed === null || speed === undefined || !Number.isFinite(speed)) {
+      this.overLimit = false;
+      return;
+    }
+    const kmh = speed * 3.6;
+    if (!this.overLimit && kmh >= limit.kmh + OVER_LIMIT_BY_KMH) {
+      this.overLimit = true;
+      events.push({ type: 'overLimit', limitKmh: limit.kmh });
+    } else if (this.overLimit && kmh < limit.kmh) {
+      this.overLimit = false;
+    }
   }
 
   /**
@@ -342,6 +447,8 @@ export class NavigationSession {
 
     const limit = status === 'arrived' ? { kmh: null, estimated: false } : this.speedLimitOn(snap.segment);
     const driving = status !== 'arrived' && this.mode === 'car';
+    const ahead = driving ? this.warnings(progress, fix.speedMps, events) : { hazardAhead: null, limitAhead: null };
+    if (driving) this.overLimitEvent(fix, limit, events);
     this.state = {
       status,
       snapped: snap.point,
@@ -357,6 +464,7 @@ export class NavigationSession {
       speedLimitEstimated: limit.estimated,
       lightsAhead: driving ? lightsAhead(this.route, this.cum, progress, fix.ts) : [],
       lightWait: driving ? this.waitAtLights(fix, progress) : null,
+      ...ahead,
     };
     return { state: this.state, events };
   }

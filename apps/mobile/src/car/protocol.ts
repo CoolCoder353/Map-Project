@@ -95,6 +95,8 @@ export const CarNavSchema = z.object({
   speedKmh: z.number().nullable(),
   /** Traffic lights ahead with a known timing: red where you'll likely have to stop, else green. */
   lights: z.array(z.object({ at: LngLatSchema, red: z.boolean() })),
+  /** The nearest thing ahead warned of ("Level crossing", "Limit drops to 60") and how far, shown by the speed readout. */
+  ahead: z.object({ label: z.string(), distanceM: z.number() }).nullable(),
 });
 
 /** What the car sends with each request. */

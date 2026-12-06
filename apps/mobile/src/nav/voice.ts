@@ -11,3 +11,8 @@ export function stopSpeaking() {
   if (native) native.stopSpeaking();
   else Speech.stop();
 }
+
+/** A short chime for going over the limit. Only the app's own voice has one; without it there's none. */
+export function chime() {
+  native?.chime();
+}

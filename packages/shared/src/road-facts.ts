@@ -55,22 +55,18 @@ export function cumulativeM(coords: readonly LngLat[]): number[] {
 const KIND_RANK: Record<SignalKind, number> = { signals: 3, crossing: 2, ramp_meter: 1 };
 
 /**
- * The sets of lights a route passes, in order. A light counts when it lies within SIGNAL_MATCH_M of
- * the route, except beside a segment `skipSegment` rules out (a bridge or tunnel, which passes over
- * or under a junction's lights without stopping at them). Lights within SIGNAL_SET_M of each other
- * along the route are one set, of the most junction-like kind among them.
+ * For each point, the route segment nearest it within `maxM` (and how far along that segment, 0 to
+ * 1), or null when it's further from the route than that. Segments are put in grid cells (~110 m),
+ * each in every cell its padded box touches, so a point is only checked against the segments near
+ * it: a long route can pass thousands of mapped points.
  */
-export function signalsAlongRoute(
+export function matchToRoute(
   coords: readonly LngLat[],
-  signals: readonly MappedSignal[],
-  skipSegment: (segment: number) => boolean = () => false,
-): RouteSignal[] {
-  if (coords.length < 2 || signals.length === 0) return [];
-  const cum = cumulativeM(coords);
-  // Segments by grid cell (~110 m), each in every cell its padded box touches, so a light is only
-  // checked against the segments near it: a long route can pass thousands of mapped lights.
+  points: ReadonlyArray<{ lon: number; lat: number }>,
+  maxM: number,
+): Array<{ segment: number; t: number; distanceM: number } | null> {
   const CELL = 0.001;
-  const pad = (SIGNAL_MATCH_M / 111_000) * 2;
+  const pad = (maxM / 111_000) * 2;
   const grid = new Map<string, number[]>();
   for (let i = 0; i < coords.length - 1; i++) {
     const a = coords[i]!;
@@ -86,18 +82,38 @@ export function signalsAlongRoute(
       }
     }
   }
-  const found: Array<{ progressM: number; index: number; kind: SignalKind; id?: string }> = [];
-  for (const s of signals) {
+  return points.map((s) => {
     const p: LngLat = [s.lon, s.lat];
-    let best: { d: number; segment: number; t: number } | null = null;
+    let best: { segment: number; t: number; distanceM: number } | null = null;
     for (const i of grid.get(`${Math.floor(s.lon / CELL)}:${Math.floor(s.lat / CELL)}`) ?? []) {
       const proj = projectOntoSegment(p, coords[i]!, coords[i + 1]!);
-      if (proj.distanceM <= SIGNAL_MATCH_M && (!best || proj.distanceM < best.d)) best = { d: proj.distanceM, segment: i, t: proj.t };
+      if (proj.distanceM <= maxM && (!best || proj.distanceM < best.distanceM)) best = { segment: i, t: proj.t, distanceM: proj.distanceM };
     }
-    if (!best || skipSegment(best.segment)) continue;
+    return best;
+  });
+}
+
+/**
+ * The sets of lights a route passes, in order. A light counts when it lies within SIGNAL_MATCH_M of
+ * the route, except beside a segment `skipSegment` rules out (a bridge or tunnel, which passes over
+ * or under a junction's lights without stopping at them). Lights within SIGNAL_SET_M of each other
+ * along the route are one set, of the most junction-like kind among them.
+ */
+export function signalsAlongRoute(
+  coords: readonly LngLat[],
+  signals: readonly MappedSignal[],
+  skipSegment: (segment: number) => boolean = () => false,
+): RouteSignal[] {
+  if (coords.length < 2 || signals.length === 0) return [];
+  const cum = cumulativeM(coords);
+  const matches = matchToRoute(coords, signals, SIGNAL_MATCH_M);
+  const found: Array<{ progressM: number; index: number; kind: SignalKind; id?: string }> = [];
+  signals.forEach((s, k) => {
+    const best = matches[k];
+    if (!best || skipSegment(best.segment)) return;
     const progressM = cum[best.segment]! + (cum[best.segment + 1]! - cum[best.segment]!) * best.t;
     found.push({ progressM, index: best.t > 0.5 ? best.segment + 1 : best.segment, kind: s.kind, ...(s.id ? { id: s.id } : {}) });
-  }
+  });
   found.sort((a, b) => a.progressM - b.progressM);
   const sets: Array<{ startM: number; index: number; kind: SignalKind; id?: string }> = [];
   for (const f of found) {

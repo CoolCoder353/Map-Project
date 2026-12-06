@@ -52,6 +52,7 @@ class CarMapRenderer(private val carContext: CarContext) : SurfaceCallback, MapS
   private var visible = Rect()
   private var puck: PuckView? = null
   private var speed: SpeedView? = null
+  private var ahead: AheadView? = null
   private val follow = FollowCamera()
   private val pannedListeners = LinkedHashSet<(Boolean) -> Unit>()
 
@@ -72,16 +73,19 @@ class CarMapRenderer(private val carContext: CarContext) : SurfaceCallback, MapS
     view.addOnDidFailLoadingMapListener { styleLoads.failed() }
     val puckView = PuckView(p.context, Color.parseColor(ACCENT)).apply { visibility = View.GONE }
     val speedView = SpeedView(p.context).apply { visibility = View.GONE }
+    val aheadView = AheadView(p.context).apply { visibility = View.GONE }
     p.setContentView(
       FrameLayout(p.context).apply {
         addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         addView(puckView, FrameLayout.LayoutParams(puckView.sizePx, puckView.sizePx))
         addView(speedView, FrameLayout.LayoutParams(speedView.sizePx, speedView.heightPx))
+        addView(aheadView, FrameLayout.LayoutParams(aheadView.widthPx, aheadView.heightPx))
       },
     )
     p.show()
     puck = puckView
     speed = speedView
+    ahead = aheadView
     view.onStart()
     view.onResume()
     display = vd
@@ -143,7 +147,7 @@ class CarMapRenderer(private val carContext: CarContext) : SurfaceCallback, MapS
   /** The map with the car's marker and the speed readout on it, which are views over the map. */
   override fun capture(done: (String?) -> Unit) {
     val m = map ?: return done(null)
-    val overlays = listOfNotNull<View>(puck, speed).filter { it.visibility == View.VISIBLE }
+    val overlays = listOfNotNull<View>(puck, speed, ahead).filter { it.visibility == View.VISIBLE }
     m.snapshot { shot ->
       done(
         runCatching {
@@ -211,6 +215,7 @@ class CarMapRenderer(private val carContext: CarContext) : SurfaceCallback, MapS
     mapView = null
     puck = null
     speed = null
+    ahead = null
     presentation = null
     display = null
     map = null
@@ -296,6 +301,16 @@ class CarMapRenderer(private val carContext: CarContext) : SurfaceCallback, MapS
         val margin = 12 * v.resources.displayMetrics.density
         v.translationX = visible.left + margin
         v.translationY = visible.bottom - margin - v.heightPx
+      }
+    }
+    // What's ahead to watch for, above the speed readout in the same column.
+    ahead?.let { a ->
+      a.set(s?.ahead?.label, s?.ahead?.distanceM)
+      val v = speed
+      if (!visible.isEmpty && v != null) {
+        val d = a.resources.displayMetrics.density
+        a.translationX = visible.left + 12 * d
+        a.translationY = visible.bottom - 12 * d - v.heightPx - AheadView.GAP_DP * d - a.heightPx
       }
     }
     // The map's credit at the bottom of what can be seen, right of the speed readout, rather than

@@ -105,6 +105,32 @@ describe('finishing a route with what the map knows about its roads', () => {
     expect(finishRoute(route(path, 'foot'), path, facts(lights), brisbane('12:00')).trafficSignals).toBeUndefined();
   });
 
+  it('says what to warn a driver of on the way, and curves only where advised below the limit', () => {
+    const path = base();
+    const c = path.points.coordinates;
+    const hazards = [
+      { id: 'n1', lon: c[3]![0], lat: c[3]![1], kind: 'level_crossing' as const },
+      { id: 'n2', lon: c[5]![0], lat: c[5]![1], kind: 'speed_camera' as const, bearing: 90 },
+    ];
+    const wayHazards = new Map([
+      [11, [{ kind: 'curve' as const, kmh: 45 }]],
+      [22, [{ kind: 'curve' as const, kmh: 70 }]],
+      [33, [{ kind: 'one_lane_bridge' as const }]],
+    ]);
+    const done = finishRoute(route(path), path, facts({ hazards, wayHazards }), brisbane('12:00'));
+    expect(done.hazards).toEqual([
+      { index: 0, kind: 'curve', kmh: 45 },
+      { index: 3, kind: 'level_crossing' },
+      { index: 5, kind: 'speed_camera' },
+      { index: 7, kind: 'one_lane_bridge' },
+    ]);
+    // A crossing under a bridge isn't met; nothing is warned of on foot, or with nothing mapped.
+    path.details!.road_environment = [[0, 2, 'road'], [2, 4, 'bridge'], [4, 10, 'road']];
+    expect(finishRoute(route(path), path, facts({ hazards }), brisbane('12:00')).hazards).toEqual([{ index: 5, kind: 'speed_camera' }]);
+    expect(finishRoute(route(path, 'foot'), path, facts({ hazards, wayHazards }), brisbane('12:00')).hazards).toBeUndefined();
+    expect(finishRoute(route(path), path, NO_ROAD_FACTS, brisbane('12:00')).hazards).toBeUndefined();
+  });
+
   it('takes the time trips really take, and says when that’s usually slow', () => {
     const path = straightPath([from, destination(from, 90, 5000)], 12.5); // 400 s
     const last = path.points.coordinates.length - 1;

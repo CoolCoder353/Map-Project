@@ -180,6 +180,62 @@ it('keeps the voice muted from one trip to the next, and after the app restarts'
   expect(mockStore['wf.voiceMuted']).toBe('off');
 });
 
+it('says a warning after the turn it comes with, without cutting the turn off', async () => {
+  navigation.start(route({ id: 'r1' }));
+  await waitFor(() => expect(mockOnFix).not.toBeNull());
+  jest.mocked(Speech.stop).mockClear();
+  jest.mocked(Speech.speak).mockClear();
+  mockResults.push({
+    state: { status: 'navigating' },
+    events: [
+      { type: 'announce', text: 'In 200 metres, turn left' },
+      { type: 'warn', text: 'Speed camera ahead', kind: 'speed_camera' },
+    ],
+  });
+  mockOnFix!(fix(153, -27.4));
+  expect(jest.mocked(Speech.speak).mock.calls.map((c) => c[0])).toEqual(['In 200 metres, turn left', 'Speed camera ahead']);
+  expect(Speech.stop).toHaveBeenCalledTimes(1);
+  // Muted, warnings are quiet too.
+  navigation.setMuted(true);
+  mockResults.push({ state: { status: 'navigating' }, events: [{ type: 'warn', text: 'Level crossing ahead', kind: 'level_crossing' }] });
+  mockOnFix!(fix(153.001, -27.4, 2000));
+  expect(Speech.speak).not.toHaveBeenCalledWith('Level crossing ahead', expect.anything());
+  navigation.setMuted(false);
+});
+
+it('chimes on going over the limit unless switched off or muted, and keeps the choice', async () => {
+  const voice = require('../src/nav/voice') as typeof import('../src/nav/voice');
+  const chime = jest.spyOn(voice, 'chime');
+  navigation.start(route({ id: 'r1' }));
+  await waitFor(() => expect(mockOnFix).not.toBeNull());
+  const over = (ts: number) => {
+    mockResults.push({ state: { status: 'navigating' }, events: [{ type: 'overLimit', limitKmh: 60 }] });
+    mockOnFix!(fix(153, -27.4, ts));
+  };
+  expect(navigation.getSnapshot().limitChime).toBe(true);
+  over(1000);
+  expect(chime).toHaveBeenCalledTimes(1);
+  navigation.setMuted(true);
+  over(2000);
+  expect(chime).toHaveBeenCalledTimes(1);
+  navigation.setMuted(false);
+  navigation.setLimitChime(false);
+  expect(mockStore['wf.limitChime']).toBe('off');
+  over(3000);
+  expect(chime).toHaveBeenCalledTimes(1);
+  navigation.stop();
+  expect(navigation.getSnapshot().limitChime).toBe(false);
+  // A fresh start of the app reads it back.
+  let fresh: typeof navigation | undefined;
+  jest.isolateModules(() => {
+    fresh = require('../src/nav/navigationService').navigation;
+  });
+  await waitFor(() => expect(fresh!.getSnapshot().limitChime).toBe(false));
+  navigation.setLimitChime(true);
+  expect(mockStore['wf.limitChime']).toBe('on');
+  chime.mockRestore();
+});
+
 it('tells listeners nothing when stopped with no trip running', () => {
   navigation.stop();
   const heard = jest.fn();

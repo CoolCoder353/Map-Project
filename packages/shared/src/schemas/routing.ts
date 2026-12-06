@@ -95,6 +95,21 @@ export const RouteSchema = z.object({
     .optional(),
   /** Trips on these roads at this time of day usually take noticeably longer than the map alone suggests. */
   usuallySlow: z.boolean().optional(),
+  /**
+   * What to warn of along the route (driving only), in order: level crossings, speed humps, fords,
+   * floodways, one-lane bridges, curves advised below the limit (with `kmh`), speed and red-light
+   * cameras; at their nearest geometry point. `kind` is a string so a newer server's kinds don't
+   * break an older app, which leaves out the ones it doesn't know. Absent from older servers.
+   */
+  hazards: z
+    .array(
+      z.object({
+        index: z.number().int().nonnegative(),
+        kind: z.string(),
+        kmh: z.number().positive().optional(),
+      }),
+    )
+    .optional(),
 });
 export type Route = z.infer<typeof RouteSchema>;
 

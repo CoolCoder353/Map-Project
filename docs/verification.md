@@ -268,6 +268,17 @@ Checked by Jest with the map and the phone's services faked; these need a phone 
 
 ## Open / manual
 
+- **Warnings about the road ahead, "limit drops ahead" and one over-the-limit chime (2026-12-06; not deployed, not in an APK yet).**
+  Checked by tests only, with made-up routes and tags. Needs migration 015 and a places refresh
+  (the road facts step) before any route has `hazards`; until then routes are as before and only
+  "limit drops ahead" and the chime work. The car's own beep (C69) is gone: the chime now comes
+  from the phone's navigation, as navigation audio, on unless switched off in Settings, never while
+  muted. To check: the refresh log's count of hazards ("… hazards at points and … along roads") is
+  in the thousands for Queensland; on a device, a level crossing and a camera said once and shown
+  on the phone and above the car's speed, a curve's advised speed, the chime once on going over
+  (through the car's speakers on Android Auto) and not at all with it switched off. Whether OSM's
+  `maxspeed:advisory` and `lanes=1` bridges are mapped widely enough in Queensland to be worth
+  having is unknown until the refresh.
 - **Street addresses from G-NAF (2026-11-15; deployed 2026-11-16).** The `gnaf` and `places` steps run from the worker image against a copy of the Queensland build database, with the real August 2026 release: the release found on data.gov.au and the zip already there reused; 2,070,034 addresses in, 673,874 OpenStreetMap copies dropped, 2,325,579 places. Read-only searches from Cleveland: "12 Wellington St, Cleveland QLD 4163" finds the address (the street only, before); "3/27 Whitby Place, Thornlands" and the misspelt "27 whitby plce" find 27 Whitby Place; "pharmcy", "bunings" and "clevland libary" find what they did before, in 95–135 ms. On the live server the next day `deploy-small.sh places` took 65 s and the same kinds of search answer in 95–160 ms (see [deploy-small-server.md](deploy-small-server.md#what-is-deployed-now)). Not checked: a national import (only Queensland was run).
 - **Lanes, surveyed speed signs, limits to check and business details (2026-11-13, deployed 2026-11-13 as `3fff424`; app 0.7.2 on internal testing).**
   Checked by tests, and read-only on the live server (see deploy-small-server.md): lanes on 14 turns

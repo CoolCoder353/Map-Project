@@ -11,7 +11,6 @@ import app.wayfinder.car.map.MapControls
 import app.wayfinder.car.bridge.NavStatus
 import app.wayfinder.car.map.MapPictures
 import app.wayfinder.car.map.MapScenes
-import app.wayfinder.car.map.OverLimitChime
 import app.wayfinder.car.map.TripTrail
 import app.wayfinder.car.screens.NavigationScreen
 import app.wayfinder.car.screens.RoutePreviewScreen
@@ -34,12 +33,9 @@ class NavigationCoordinator(
   private val pictures: MapPictures? = null,
   /** Wayfinder is what the car's screen shows (the session is resumed). */
   private val appShowing: () -> Boolean = { false },
-  /** A short sound for going over the limit. */
-  chime: () -> Unit = ::beep,
   /** Tells the driver something briefly. */
   private val say: (String) -> Unit = { CarToast.makeText(carContext, it, CarToast.LENGTH_LONG).show() },
 ) {
-  private val overLimit = OverLimitChime(chime)
   /** The last update of the running trip, to tell an arrival from directions that stopped. */
   private var last: CarNav? = null
   /** The car asked to end the trip (End, or the car's own "End navigation"): no need to say it ended. */
@@ -120,7 +116,6 @@ class NavigationCoordinator(
     }
     last = nav
     if (nav != null) {
-      overLimit.update(nav.speedLimitKmh, nav.speedKmh, nav.muted)
       trail.add(nav.position)
       navManager.updateTrip(NavTemplates.trip(nav, icons))
       notifications.update(nav, headsUp = !(appShowing() && driving()))
@@ -147,13 +142,5 @@ class NavigationCoordinator(
 
   companion object {
     const val ENDED_ON_PHONE = "Directions stopped on your phone. Start them again from Wayfinder when it’s safe."
-  }
-}
-
-private fun beep() {
-  runCatching {
-    val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 80)
-    tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 300)
-    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone.release() }, 600)
   }
 }

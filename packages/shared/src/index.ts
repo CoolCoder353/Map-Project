@@ -12,3 +12,4 @@ export * from './road-facts.js';
 export * from './light-timing.js';
 export * from './maneuvers.js';
 export * from './lanes.js';
+export * from './hazards.js';

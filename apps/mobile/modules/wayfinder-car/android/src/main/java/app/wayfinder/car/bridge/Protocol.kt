@@ -41,6 +41,8 @@ data class CarFix(val lon: Double, val lat: Double, val accuracyM: Double?, val 
 data class FollowingStep(val maneuver: CarManeuver, val cue: String, val road: String, val distanceM: Double)
 /** A set of lights ahead: [red] where the car will likely have to stop there, else green. */
 data class RouteLight(val at: LngLat, val red: Boolean)
+/** The nearest thing ahead the driver has been warned of ("Level crossing", "Limit drops to 60") and how far it is. */
+data class AheadWarning(val label: String, val distanceM: Double)
 enum class NavStatus { STARTING, NAVIGATING, OFF_ROUTE, ARRIVED }
 data class CarNav(
   val routeId: String, val destinationName: String?, val status: NavStatus,
@@ -54,6 +56,8 @@ data class CarNav(
   val speedLimitEstimated: Boolean = false,
   /** Lights ahead with a known timing (absent from older phones: none). */
   val lights: List<RouteLight> = emptyList(),
+  /** What's ahead to watch for (absent from older phones: nothing). */
+  val ahead: AheadWarning? = null,
 )
 
 /**
@@ -135,6 +139,7 @@ object Protocol {
     speedKmh = o.doubleOrNull("speedKmh")?.let(Math::round)?.toInt(),
     speedLimitEstimated = o.optBoolean("speedLimitEstimated", false),
     lights = o.optJSONArray("lights")?.objects()?.map { RouteLight(lngLat(it.getJSONArray("at")), it.getBoolean("red")) }.orEmpty(),
+    ahead = o.optJSONObject("ahead")?.let { AheadWarning(it.getString("label"), it.getDouble("distanceM")) },
   )
 
   private fun maneuver(o: JSONObject) =

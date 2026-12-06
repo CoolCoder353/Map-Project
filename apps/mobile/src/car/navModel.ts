@@ -1,13 +1,26 @@
-import type { NavState } from '@wayfinder/nav';
+import { type NavState, OVER_LIMIT_BY_KMH } from '@wayfinder/nav';
 import type { Instruction, Route } from '@wayfinder/shared/schemas';
 import type { NavSnapshot } from '../nav/navigationService';
 import { maneuverTypeOf } from '@wayfinder/shared/maneuvers';
+import { hazardName } from '@wayfinder/shared/hazards';
 import type { CarManeuver, CarNav } from './protocol';
 
 /** A manoeuvre this close after the next one is shown with it ("then turn right"). */
 export const THEN_WITHIN_M = 150;
-/** Over the limit by this much, so GPS wobble at the limit isn't; the car's SpeedReadout agrees. */
-export const OVER_LIMIT_BY_KMH = 3;
+/** Over the limit by this much, so GPS wobble at the limit isn't: the nav engine's, for its chime; the car's SpeedReadout agrees. */
+export { OVER_LIMIT_BY_KMH };
+
+/**
+ * The nearest thing ahead to warn of, once it's been warned of: a hazard ("Level crossing") or the
+ * limit dropping ("Limit drops to 60"). The phone and the car show the same.
+ */
+export function aheadOf(st: NavState | null): { label: string; distanceM: number } | null {
+  if (!st || st.status !== 'navigating') return null;
+  const hazard = st.hazardAhead ? { label: hazardName(st.hazardAhead), distanceM: st.hazardAhead.distanceM } : null;
+  const limit = st.limitAhead ? { label: `Limit drops to ${st.limitAhead.kmh}`, distanceM: st.limitAhead.distanceM } : null;
+  if (hazard && limit) return limit.distanceM < hazard.distanceM ? limit : hazard;
+  return hazard ?? limit;
+}
 
 /** The manoeuvre after the next, when it comes close behind it. The phone shows it as the car does. */
 export function thenAfter(route: Route, st: NavState | null): Instruction | null {
@@ -64,6 +77,7 @@ export function toCarNav(s: NavSnapshot, now: number): CarNav | null {
     speedLimitKmh: hasLimit ? st.speedLimitKmh : null,
     speedLimitEstimated: hasLimit && st.speedLimitKmh !== null ? st.speedLimitEstimated : false,
     speedKmh: s.speedMps != null ? Math.round(s.speedMps * 3.6) : null,
+    ahead: aheadOf(st),
     // Whether a light will be red is a guess from learned timings. On the driving display it would
     // read as the light's real state, and a driver might slow or speed up on it, so none are sent.
     lights: [],

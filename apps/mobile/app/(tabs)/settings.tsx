@@ -37,6 +37,7 @@ export default function SettingsScreen() {
   const t = useTheme();
   const { user, setUser, signOut } = useSession();
   const voiceMuted = useSyncExternalStore(navigation.subscribe, () => navigation.getSnapshot().muted);
+  const limitChime = useSyncExternalStore(navigation.subscribe, () => navigation.getSnapshot().limitChime);
   const [look, setLook] = useState<AppearanceChoice>(appearance());
   const { config } = useAppConfig();
   const qc = useQueryClient();
@@ -284,6 +285,13 @@ export default function SettingsScreen() {
             <Small>Speaks each turn. Also on the mute button while driving, on the phone and the car.</Small>
           </View>
           <Switch accessibilityLabel="Voice directions" value={!voiceMuted} onValueChange={(on) => navigation.setMuted(!on)} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>Chime when over the limit</Text>
+            <Small>A short sound as you go over the limit while following directions, on the phone and in the car. Quiet while the voice is muted.</Small>
+          </View>
+          <Switch accessibilityLabel="Chime when over the limit" value={limitChime} onValueChange={(on) => navigation.setLimitChime(on)} />
         </View>
         <Segmented<AppearanceChoice>
           label="Map and app colours"

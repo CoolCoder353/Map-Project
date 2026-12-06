@@ -278,3 +278,118 @@ describe('the lights ahead', () => {
     expect(plain.update(at(980, 0, 0)).state).toMatchObject({ lightsAhead: [], lightWait: null });
   });
 });
+
+describe('warnings about the road ahead', () => {
+  // Two kilometres east, a point every 100 m.
+  const geometry: LngLat[] = Array.from({ length: 21 }, (_, i) => destination(start, 90, i * 100));
+  function straight(over: Partial<Route> = {}): Route {
+    return {
+      id: 'r2',
+      kind: 'fastest',
+      mode: 'car',
+      distanceM: 2000,
+      durationS: 2000 / 20,
+      extraDurationS: 0,
+      geometry,
+      viaPoints: [],
+      novelty: { totalKm: 2, newKm: 0, noveltyPct: 0 },
+      instructions: [
+        { sign: 0, text: 'Continue onto Gamma Road', streetName: 'Gamma Road', distanceM: 2000, durationS: 100, interval: [0, 20] },
+        { sign: 4, text: 'Arrive at destination', streetName: '', distanceM: 0, durationS: 0, interval: [20, 20] },
+      ],
+      ...over,
+    };
+  }
+  const warns = (events: NavEvent[]) => events.flatMap((e) => (e.type === 'warn' ? [e.text] : []));
+
+  it('warns of each hazard once, about 12 s before it at the speed going', () => {
+    const route = straight({
+      hazards: [
+        { index: 6, kind: 'level_crossing' },
+        { index: 12, kind: 'curve', kmh: 45 },
+        { index: 18, kind: 'speed_camera' },
+      ],
+    });
+    const s = new NavigationSession(route);
+    const fixes = simulateFixes(route.geometry, { speedMps: 20, intervalS: 1 });
+    const events: NavEvent[] = [];
+    let crossingWarnedAt: number | null = null;
+    for (const f of fixes) {
+      const r = s.update(f);
+      events.push(...r.events);
+      if (crossingWarnedAt === null && r.events.some((e) => e.type === 'warn' && e.kind === 'level_crossing')) crossingWarnedAt = r.state.progressM;
+    }
+    expect(warns(events)).toEqual(['Level crossing ahead', 'Curve ahead, advised 45', 'Speed camera ahead']);
+    // 20 m/s for 12 s is 240 m before the crossing at 600 m.
+    expect(crossingWarnedAt).toBeGreaterThanOrEqual(355);
+    expect(crossingWarnedAt).toBeLessThanOrEqual(365);
+  });
+
+  it('shows the nearest hazard ahead once warned of, until it is passed', () => {
+    const route = straight({ hazards: [{ index: 6, kind: 'ford' }] });
+    const s = new NavigationSession(route);
+    const fix = (m: number) => ({ ts: m * 100, lon: destination(start, 90, m)[0], lat: start[1], speedMps: 15 });
+    expect(s.update(fix(100)).state.hazardAhead).toBeNull();
+    expect(s.update(fix(450)).state.hazardAhead).toEqual({ kind: 'ford', kmh: null, distanceM: expect.closeTo(150, 0) });
+    expect(s.update(fix(605)).state.hazardAhead).toMatchObject({ kind: 'ford', distanceM: 0 });
+    expect(s.update(fix(650)).state.hazardAhead).toBeNull();
+  });
+
+  it('warns in slow traffic from no closer than 150 m', () => {
+    const s = new NavigationSession(straight({ hazards: [{ index: 10, kind: 'speed_bump' }] }));
+    const at = (m: number) => s.update({ ts: m, lon: destination(start, 90, m)[0], lat: start[1], speedMps: 3 }).events;
+    expect(warns(at(800))).toEqual([]);
+    expect(warns(at(860))).toEqual(['Speed hump ahead']);
+  });
+
+  it('says when the signposted limit drops ahead, and not when it rises or is a guess', () => {
+    const route = straight({
+      speedLimits: [
+        { from: 0, to: 5, kmh: 80 },
+        { from: 5, to: 10, kmh: 60 },
+        { from: 10, to: 15, kmh: 100 },
+        { from: 16, to: 20, kmh: 40 },
+      ],
+      estimatedSpeedLimits: [{ from: 15, to: 16, kmh: 50 }],
+    });
+    const s = new NavigationSession(route);
+    const { events, states } = run(s, simulateFixes(route.geometry, { speedMps: 20, intervalS: 1 }));
+    expect(warns(events)).toEqual(['Speed limit drops to 60 ahead']);
+    expect(states.find((st) => st.limitAhead)!.limitAhead).toEqual({ kmh: 60, distanceM: expect.any(Number) });
+  });
+
+  it('says nothing of a hazard it doesn’t know, or on foot', () => {
+    const hazards = [{ index: 5, kind: 'volcano' }, { index: 10, kind: 'ford' }];
+    const car = run(new NavigationSession(straight({ hazards })), simulateFixes(geometry, { speedMps: 20, intervalS: 1 }));
+    expect(warns(car.events)).toEqual(['Ford ahead']);
+    const foot = run(new NavigationSession(straight({ mode: 'foot', hazards })), simulateFixes(geometry, { speedMps: 1.4, intervalS: 5 }));
+    expect(warns(foot.events)).toEqual([]);
+    expect(foot.states.every((st) => st.hazardAhead === null)).toBe(true);
+  });
+
+  it('doesn’t warn again of what it already has after a new route', () => {
+    const route = straight({ hazards: [{ index: 8, kind: 'speed_camera' }] });
+    const s = new NavigationSession(route);
+    const fix = (m: number) => ({ ts: m, lon: destination(start, 90, m)[0], lat: start[1], speedMps: 20 });
+    expect(warns(s.update(fix(600)).events)).toEqual(['Speed camera ahead']);
+    s.replaceRoute(straight({ id: 'r3', hazards: [{ index: 8, kind: 'speed_camera' }] }));
+    expect(warns(s.update(fix(620)).events)).toEqual([]);
+  });
+
+  it('chimes once on going over the limit, and again only after coming back under it', () => {
+    const s = new NavigationSession(straight({ speedLimits: [{ from: 0, to: 10, kmh: 60 }], estimatedSpeedLimits: [{ from: 10, to: 20, kmh: 50 }] }));
+    const over = (m: number, kmh: number) => s.update({ ts: m, lon: destination(start, 90, m)[0], lat: start[1], speedMps: kmh / 3.6 }).events.filter((e) => e.type === 'overLimit');
+    expect(over(100, 62)).toEqual([]);
+    expect(over(150, 64)).toEqual([{ type: 'overLimit', limitKmh: 60 }]);
+    expect(over(200, 70)).toEqual([]);
+    expect(over(250, 61)).toEqual([]);
+    expect(over(300, 58)).toEqual([]);
+    expect(over(350, 65)).toEqual([{ type: 'overLimit', limitKmh: 60 }]);
+    // Over an estimated limit too: its readout turns red alike.
+    expect(over(1100, 45)).toEqual([]);
+    expect(over(1200, 80)).toEqual([{ type: 'overLimit', limitKmh: 50 }]);
+    // No limit known, nothing to be over.
+    const none = new NavigationSession(straight());
+    expect(none.update({ ts: 0, lon: start[0], lat: start[1], speedMps: 40 }).events).toEqual([]);
+  });
+});

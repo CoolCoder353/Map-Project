@@ -17,6 +17,8 @@ declare class WayfinderCarModule extends NativeModule<Events> {
   setNavigation(json: string | null): void;
   speak(text: string): void;
   stopSpeaking(): void;
+  /** A short chime as navigation audio, for going over the limit. */
+  chime(): void;
   /** Starts onPhoneFix events, which keep coming with the phone locked; false if they can't. */
   watchPhoneLocation(): boolean;
   stopPhoneLocation(): void;
@@ -24,7 +26,7 @@ declare class WayfinderCarModule extends NativeModule<Events> {
   keepTimersRunning(): void;
 }
 
-export type CarNative = Pick<WayfinderCarModule, 'ready' | 'resolve' | 'reject' | 'setNavigation' | 'speak' | 'stopSpeaking' | 'addListener'>;
+export type CarNative = Pick<WayfinderCarModule, 'ready' | 'resolve' | 'reject' | 'setNavigation' | 'speak' | 'stopSpeaking' | 'chime' | 'addListener'>;
 /** The phone's own positions, from the same module. */
 export type PhoneFixNative = Pick<WayfinderCarModule, 'watchPhoneLocation' | 'stopPhoneLocation' | 'addListener'>;
 

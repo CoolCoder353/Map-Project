@@ -35,6 +35,34 @@ class CarOverlaysTest {
     assertTrue("the sign and the speed under it", v.heightPx > v.sizePx)
   }
 
+  @Test fun whatIsAheadShowsOnlyOnceWarnedOf() {
+    val v = AheadView(context).apply { visibility = View.GONE } // as the renderer makes it
+    v.set(null, null)
+    assertEquals(View.GONE, v.visibility)
+    v.set("Level crossing", 183.0)
+    assertEquals(View.VISIBLE, v.visibility)
+    assertEquals("Level crossing, 180 m", v.shown)
+    assertEquals("for the car's screen reader", "Level crossing, 180 m", v.contentDescription)
+    v.drawn()
+    v.set("Limit drops to 60", 1240.0)
+    assertEquals("Limit drops to 60, 1.2 km", v.shown)
+    v.drawn()
+    v.set(null, null)
+    assertEquals(View.GONE, v.visibility)
+    assertEquals(null, v.shown)
+  }
+
+  @Test fun whatIsAheadIsWrappedByWholeWords() {
+    val fits = { line: String -> line.length <= 9 }
+    assertEquals(listOf("Level", "crossing"), AheadView.wrap("Level crossing", 3, fits))
+    assertEquals(listOf("One-lane", "bridge"), AheadView.wrap("One-lane bridge", 3, fits))
+    assertEquals(listOf("Ford"), AheadView.wrap(" Ford ", 3, fits))
+    assertEquals(listOf("Curve,", "advised", "45"), AheadView.wrap("Curve, advised 45", 3, fits))
+    assertEquals(listOf("Limit", "drops to", "60"), AheadView.wrap("Limit drops to 60", 3, fits))
+    // Too long for the plate: the last line says there was more.
+    assertEquals(listOf("a b c d", "e f g h", "i j k l…"), AheadView.wrap("a b c d e f g h i j k l m n o", 3, { it.length <= 7 }))
+  }
+
   @Test fun thePositionMarkerPointsOnceTheWayIsKnown() {
     val p = PuckView(context, 0xFF1765CC.toInt())
     p.drawn()

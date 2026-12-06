@@ -8,33 +8,18 @@ off this list when it ships, and record it in [verification.md](verification.md)
 ## Next update: driving and navigation
 
 Picked on 2026-12-06 from a look at what other navigation apps offer drivers (Waze, Google Maps,
-Magic Earth). All five use map data the server already builds, unless an item says otherwise.
-Warnings are spoken and shown on the phone and in the car alike.
-
-### Warnings about the road ahead
-
-- **Today:** directions say nothing about level crossings, speed bumps, fords and floodways,
-  one-lane bridges or curves with an advisory speed. Waze warns about crossings, bumps and sharp
-  curves.
-- **Where:** extract them in the map refresh beside traffic lights (`osm-roads.ts`:
-  `railway=level_crossing`, `traffic_calming`, `ford`, `flood_prone`, one-lane bridges,
-  `maxspeed:advisory`), attach them to routes in `road-facts.ts` as lights are, and announce them
-  from `packages/nav/src/engine.ts`.
-- **Size:** medium. Server, phone, car.
-
-### "Limit drops to 60 ahead", and a chime when over
-
-- **Today:** the speed only turns red once you're over the limit; nothing warns that the limit is
-  about to drop, and nothing is heard.
-- **Where:** routes already carry `speedLimits`; the warning goes in the nav engine, the chime
-  (with a switch in Settings, off by default) beside `overLimit` in `src/car/navModel.ts`.
-- **Size:** small. Phone, car.
+Magic Earth). All use map data the server already builds, unless an item says otherwise. Warnings
+about the road ahead and "limit drops ahead", with one over-the-limit chime, are built (2026-12-06,
+see verification.md); what's left is below.
 
 ### Speed and red-light cameras
 
-- **Today:** none are shown or warned about.
-- **Where:** start with the cameras OpenStreetMap maps (`highway=speed_camera`, `enforcement`
-  relations), extracted with item one, then add Queensland's own camera sites (the mobile list on
+- **Today:** the cameras OpenStreetMap maps (`highway=speed_camera`, and nodes tagged
+  `enforcement`) are warned of with the other hazards. `enforcement` relations aren't read, and
+  how many of Queensland's cameras OSM has is unknown until a refresh counts them.
+- **Where:** add Queensland's own camera sites, read by `hazardsAlongRoute`
+  (`packages/shared/src/hazards.ts`) beside OSM's; keep them apart from `road_hazards`, which each
+  places refresh replaces (the mobile list on
   data.qld.gov.au, CC BY 4.0, updated quarterly). The owner agreed to that download on 2026-12-06.
   Like G-NAF and the speed sign survey, it is fetched only when map data is built, never while the
   app is used, and the map's credits name it. When it ships, add it to the outside downloads in

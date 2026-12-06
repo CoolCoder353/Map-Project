@@ -1,5 +1,6 @@
 package app.wayfinder.car.map
 
+import app.wayfinder.car.bridge.AheadWarning
 import app.wayfinder.car.bridge.CarPlace
 import app.wayfinder.car.bridge.LngLat
 import app.wayfinder.car.bridge.RouteLight
@@ -28,6 +29,8 @@ sealed interface MapScene {
     val speedLimitEstimated: Boolean = false,
     /** Lights ahead, red where the car will likely have to stop. */
     val lights: List<RouteLight> = emptyList(),
+    /** What's ahead to watch for, shown above the speed readout. */
+    val ahead: AheadWarning? = null,
   ) : MapScene
 }
 

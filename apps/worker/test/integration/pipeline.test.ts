@@ -326,7 +326,7 @@ describe('OSM refresh orchestration', () => {
 });
 
 describe('road facts import', () => {
-  it('swaps in traffic lights and limit rules, and can do it again', async () => {
+  it('swaps in traffic lights, limit rules, lanes and hazards, and can do it again', async () => {
     const file = join(dir, 'roads.geojsonseq');
     await writeFile(
       file,
@@ -338,10 +338,24 @@ describe('road facts import', () => {
         feature('w5', { highway: 'primary', maxspeed: 'signals' }, [[153.0, -27.41], [153.01, -27.41]], 'LineString'),
         feature('w6', { highway: 'primary', maxspeed: '60' }, [[153.0, -27.42], [153.01, -27.42]], 'LineString'),
         feature('w7', { highway: 'primary', oneway: 'yes', 'turn:lanes': 'left|through|through;right' }, [[153.0, -27.43], [153.01, -27.43]], 'LineString'),
+        feature('n8', { railway: 'level_crossing' }, [153.05, -27.47]),
+        feature('n9', { highway: 'speed_camera', direction: 'S' }, [153.06, -27.47]),
+        feature('w10', { highway: 'secondary', bridge: 'yes', lanes: '1', 'maxspeed:advisory': '35' }, [[153.0, -27.44], [153.01, -27.44]], 'LineString'),
       ]) + 'not json\n\n',
     );
-    expect(await importRoadFacts(t.db, file)).toEqual({ signals: 2, rules: 2, lanes: 1 });
-    expect(await importRoadFacts(t.db, file)).toEqual({ signals: 2, rules: 2, lanes: 1 });
+    const counts = { signals: 2, rules: 2, lanes: 1, hazards: 2, wayHazards: 2 };
+    expect(await importRoadFacts(t.db, file)).toEqual(counts);
+    expect(await importRoadFacts(t.db, file)).toEqual(counts);
+    expect((await t.db.query('SELECT id, kind, bearing FROM road_hazards ORDER BY id')).rows).toEqual([
+      { id: 'n8', kind: 'level_crossing', bearing: null },
+      { id: 'n9', kind: 'speed_camera', bearing: 180 },
+    ]);
+    expect((await t.db.query('SELECT way_id::text, kind, kmh FROM way_hazards ORDER BY kind')).rows).toEqual([
+      { way_id: '10', kind: 'curve', kmh: 35 },
+      { way_id: '10', kind: 'one_lane_bridge', kmh: null },
+    ]);
+    const hazardIdx = (await t.db.query("SELECT indexname FROM pg_indexes WHERE tablename = 'road_hazards' ORDER BY indexname")).rows.map((r) => r.indexname);
+    expect(hazardIdx).toEqual(['road_hazards_pkey', 'road_hazards_point_idx']);
     expect((await t.db.query('SELECT way_id::text, forward, backward, coords FROM way_lanes')).rows).toEqual([
       { way_id: '7', forward: 'left|through|through;right', backward: null, coords: [[153.0, -27.43], [153.01, -27.43]] },
     ]);

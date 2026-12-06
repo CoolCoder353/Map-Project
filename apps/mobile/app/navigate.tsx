@@ -4,7 +4,7 @@ import { FastForward, Flag, Volume2, VolumeX, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { overLimit, thenAfter } from '../src/car/navModel';
+import { aheadOf, overLimit, thenAfter } from '../src/car/navModel';
 import { formatClock } from '../src/lib/format';
 import { goBack } from '../src/lib/goBack';
 import { PANEL_WIDTH, useLayout } from '../src/lib/layout';
@@ -40,6 +40,24 @@ function SpeedSign({ kmh, estimated }: { kmh: number; estimated: boolean }) {
       }}
     >
       <Text style={{ color: '#000000', fontSize: kmh >= 100 ? 19 : 22, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{kmh}</Text>
+    </View>
+  );
+}
+
+/**
+ * What's ahead to watch for, as Australian warning signs show it: black on yellow, in both themes.
+ * "Level crossing" and how far; the same as the car shows.
+ */
+function AheadPlate({ label, distanceM }: { label: string; distanceM: number }) {
+  const distance = formatDistanceShort(distanceM);
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${label} in ${distance}`}
+      style={{ maxWidth: 150, paddingVertical: space[2], paddingHorizontal: space[3], borderRadius: 8, borderWidth: 3, borderColor: '#000000', backgroundColor: '#ffd200', elevation: 3 }}
+    >
+      <Text style={{ color: '#000000', fontSize: 15, fontWeight: '800' }}>{label}</Text>
+      <Text style={{ color: '#000000', fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{distance}</Text>
     </View>
   );
 }
@@ -100,6 +118,7 @@ export default function Navigate() {
   const then = nav.route && !arrived ? thenAfter(nav.route, s) : null;
   // Only while on the route: off it, the road you are on isn't the one the limit is for.
   const limitKmh = s?.status === 'navigating' ? s.speedLimitKmh : null;
+  const ahead = aheadOf(s);
   // A speedometer is for driving; walking, it's only something else to look at.
   const speedKmh = nav.route?.mode === 'car' && nav.speedMps != null ? Math.round(nav.speedMps * 3.6) : null;
   // One colour whatever the route: green means somewhere new elsewhere in the app, and the car
@@ -197,6 +216,11 @@ export default function Navigate() {
             {limitKmh != null ? <SpeedSign kmh={limitKmh} estimated={s?.speedLimitEstimated === true} /> : null}
             {speedKmh != null ? <Speed kmh={speedKmh} over={overLimit(limitKmh, speedKmh)} /> : null}
           </Press>
+        ) : null}
+        {ahead ? (
+          <View style={{ position: 'absolute', top: space[3], right: space[3] }} accessibilityLiveRegion="polite">
+            <AheadPlate label={ahead.label} distanceM={ahead.distanceM} />
+          </View>
         ) : null}
         {reported || s?.lightWait ? (
           <View style={{ position: 'absolute', bottom: space[3], left: space[3], right: space[3] }} accessibilityLiveRegion="polite">

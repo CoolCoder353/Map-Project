@@ -159,4 +159,72 @@ class NavVoiceTest {
   private class RefusingTts(context: android.content.Context, listener: OnInitListener) : TextToSpeech(context, listener) {
     override fun speak(text: CharSequence?, queueMode: Int, params: Bundle?, utteranceId: String?) = ERROR
   }
+
+  /** Plays nothing; keeps what it was asked to play, and finishes when told. */
+  private class FakeTone {
+    val played = ArrayList<ShortArray>()
+    val finish = ArrayList<() -> Unit>()
+    fun play(samples: ShortArray, done: () -> Unit) {
+      played += samples
+      finish += done
+    }
+  }
+
+  @Test fun chimesAsNavigationAudioAndGivesTheMusicBackAfter() {
+    val tone = FakeTone()
+    val logged = ArrayList<String>()
+    val voice = NavVoice(context, log = { logged += it }, playTone = tone::play)
+    voice.chime()
+    assertEquals(1, tone.played.size)
+    assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, shadowOf(audio).lastAudioFocusRequest.audioFocusRequest.focusGain)
+    assertNull(shadowOf(audio).lastAbandonedAudioFocusRequest)
+    tone.finish.single()()
+    assertNotNull(shadowOf(audio).lastAbandonedAudioFocusRequest)
+    assertEquals(listOf(NavVoice.CHIMED), logged)
+    assertEquals(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, NavVoice.CHIME_ATTRIBUTES.usage)
+  }
+
+  @Test fun doesNotChimeOverAPhoneCall() {
+    val tone = FakeTone()
+    val logged = ArrayList<String>()
+    val voice = NavVoice(context, log = { logged += it }, playTone = tone::play)
+    shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+    voice.chime()
+    assertTrue(tone.played.isEmpty())
+    assertEquals(listOf(NavVoice.NOT_CHIMED), logged)
+  }
+
+  @Test fun keepsTheMusicDippedWhileADirectionIsStillBeingSaid() {
+    val tone = FakeTone()
+    val voice = NavVoice(context, playTone = tone::play)
+    ready(voice)
+    voice.speak("Speed camera ahead")
+    voice.chime()
+    tone.finish.single()()
+    assertNull(shadowOf(audio).lastAbandonedAudioFocusRequest)
+    shadowOf(voice.tts).utteranceProgressListener.onDone(voice.current)
+    assertNotNull(shadowOf(audio).lastAbandonedAudioFocusRequest)
+  }
+
+  @Test fun keepsTheMusicDippedWhileTheChimeIsStillPlaying() {
+    val tone = FakeTone()
+    val voice = NavVoice(context, playTone = tone::play)
+    ready(voice)
+    voice.chime()
+    voice.speak("Turn left")
+    shadowOf(voice.tts).utteranceProgressListener.onDone(voice.current)
+    assertNull(shadowOf(audio).lastAbandonedAudioFocusRequest)
+    tone.finish.single()()
+    assertNotNull(shadowOf(audio).lastAbandonedAudioFocusRequest)
+  }
+
+  @Test fun theChimeIsTwoBeepsWithAGapAndNoClick() {
+    val samples = NavVoice.chimeSamples(1000)
+    assertEquals(110 * 2 + 70, samples.size)
+    // Silent between the beeps, and starting and ending at nothing.
+    assertTrue((110 until 180).all { samples[it] == 0.toShort() })
+    assertEquals(0, samples.first().toInt())
+    assertTrue(Math.abs(samples.last().toInt()) < 100)
+    assertTrue(samples.maxOf { Math.abs(it.toInt()) } < Short.MAX_VALUE)
+  }
 }

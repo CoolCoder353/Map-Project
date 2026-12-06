@@ -104,6 +104,13 @@ Newer servers add, each left out where empty:
 - `usuallySlow`: trips on these roads at this time of day take noticeably longer than the map
   suggests. `durationS` and each instruction's `durationS` already allow for lights and for speeds
   learned from the group's drives.
+- `hazards` (driving only): `{ index, kind, kmh? }`, what to warn a driver of along the route, in
+  order, at its nearest geometry point. `kind` is `level_crossing`, `speed_bump`, `ford`,
+  `floodway`, `one_lane_bridge`, `curve` (with `kmh`, its advised speed; only where that is below
+  the limit), `speed_camera` or `red_light_camera`. A cluster of one kind (a street of humps) is
+  one. Crossings, humps and fords beside a bridge or tunnel aren't met and are left out; cameras
+  facing the other way are too. `kind` is a plain string so a newer server's kinds don't break an
+  older app, which skips any it doesn't know.
 
 ## Travel
 

@@ -70,4 +70,14 @@ class MapOnlyWhileShowingTest {
     controller.moveToState(Lifecycle.State.STARTED)
     assertTrue(scenes.shown.last() is MapScene.Following)
   }
+
+  /** What's ahead goes onto the driving map with the speeds, for the plate above them. */
+  @Test fun theDriveScreenShowsWhatIsAhead() {
+    val ahead = app.wayfinder.car.bridge.AheadWarning("Level crossing", 180.0)
+    api.navigation = Samples.nav().copy(ahead = ahead)
+    val screen = NavigationScreen(carContext, api, scenes, ManeuverIcons(carContext))
+    ScreenController(screen).moveToState(Lifecycle.State.STARTED)
+    api.pushNav(Samples.nav().copy(ahead = ahead))
+    assertEquals(ahead, (scenes.shown.last() as MapScene.Following).ahead)
+  }
 }

@@ -233,6 +233,19 @@ it('marks the lights ahead while driving, and how much longer while waiting at t
   expect(screen.queryByText('Usually about 20 s more')).toBeNull();
 });
 
+it('shows what’s ahead once warned of, and nothing off the route', async () => {
+  const { rerender } = await renderScreen(<Navigate />);
+  mockNav.state = { status: 'navigating', nextInstruction: { sign: 0, text: 'Continue' }, distanceToNextManeuverM: 900, remainingDurationS: 600, remainingDistanceM: 5400, speedLimitKmh: 80, hazardAhead: { kind: 'level_crossing', kmh: null, distanceM: 183 }, limitAhead: null };
+  await rerender(<Navigate />);
+  expect(screen.getByLabelText('Level crossing in 180 m')).toBeOnTheScreen();
+  mockNav.state = { ...(mockNav.state as object), hazardAhead: null, limitAhead: { kmh: 60, distanceM: 240 } };
+  await rerender(<Navigate />);
+  expect(screen.getByText('Limit drops to 60')).toBeOnTheScreen();
+  mockNav.state = { ...(mockNav.state as object), status: 'offRoute' };
+  await rerender(<Navigate />);
+  expect(screen.queryByText('Limit drops to 60')).toBeNull();
+});
+
 it('shows a limit that is only the legal default in a grey ring', async () => {
   const { rerender } = await renderScreen(<Navigate />);
   mockNav.state = { status: 'navigating', nextInstruction: { sign: 0, text: 'Continue' }, distanceToNextManeuverM: 900, remainingDurationS: 600, remainingDistanceM: 5400, speedLimitKmh: 50, speedLimitEstimated: true };

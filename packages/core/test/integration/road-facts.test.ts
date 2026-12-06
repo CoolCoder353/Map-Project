@@ -58,6 +58,27 @@ describe('routes and what the map knows about their roads', () => {
     await t.db.query('DELETE FROM traffic_signals');
   });
 
+  it('says what to warn a driver of on the way, from the tables', async () => {
+    const u = await makeUser(t.db, 'hazards@example.com');
+    const crossing = destination(from, 90, 1000);
+    const camera = destination(destination(from, 90, 2000), 0, 20);
+    await t.db.query(
+      `INSERT INTO road_hazards (id, lon, lat, kind, bearing) VALUES ('n1', $1, $2, 'level_crossing', NULL), ('n2', $3, $4, 'speed_camera', 90),
+         ('n3', 150, -30, 'ford', NULL)`,
+      [...crossing, ...camera],
+    );
+    await t.db.query(`INSERT INTO way_hazards (way_id, kind, kmh) VALUES (501, 'one_lane_bridge', NULL), (999, 'ford', NULL)`);
+    const route = await routing.fastestRoute(deps(), u.id, { from, to, mode: 'car', via: [] });
+    expect(route.hazards).toEqual([
+      { index: 0, kind: 'one_lane_bridge' },
+      { index: 10, kind: 'level_crossing' },
+      { index: 20, kind: 'speed_camera' },
+    ]);
+    expect((await routing.fastestRoute(deps(), u.id, { from, to, mode: 'foot', via: [] })).hazards).toBeUndefined();
+    await t.db.query('DELETE FROM road_hazards');
+    await t.db.query('DELETE FROM way_hazards');
+  });
+
   it('marks the lanes to be in for a turn where the road leading to it has them mapped', async () => {
     const corner = destination(from, 90, 1000);
     const path = straightPath([from, corner, destination(corner, 0, 500)], SPEED);

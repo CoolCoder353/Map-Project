@@ -3,7 +3,11 @@ package app.wayfinder.car.voice
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
@@ -22,6 +26,8 @@ class NavVoice(
    * gets nothing out of the head unit, so `pnpm device logs` is how voice is checked (H10).
    */
   private val log: (String) -> Unit = { android.util.Log.i(app.wayfinder.car.CarVisibility.TAG, it) },
+  /** Plays the chime's samples, calling back once they have played. */
+  private val playTone: (ShortArray, () -> Unit) -> Unit = ::playOnAudioTrack,
 ) : TextToSpeech.OnInitListener {
   private val audio = context.getSystemService(AudioManager::class.java)
   private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(ATTRIBUTES).build()
@@ -80,6 +86,31 @@ class NavVoice(
     }
   }
 
+  /** Chimes playing, which hold the audio focus as speech does. */
+  private var chiming = 0
+
+  /**
+   * A short two-beep chime for going over the limit, as navigation audio: music dips for it, and it
+   * isn't played over a phone call.
+   */
+  fun chime() {
+    synchronized(lock) {
+      if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+        log(NOT_CHIMED)
+        return
+      }
+      log(CHIMED)
+      chiming++
+    }
+    playTone(chimeSamples()) {
+      synchronized(lock) {
+        chiming--
+        // Speech that started meanwhile gives the music back when it's done.
+        if (chiming == 0 && current == null) audio.abandonAudioFocusRequest(focus)
+      }
+    }
+  }
+
   /** Stop, and let the speech engine go. */
   fun shutdown() {
     synchronized(lock) {
@@ -107,7 +138,7 @@ class NavVoice(
     synchronized(lock) {
       if (utteranceId != current) return
       current = null
-      audio.abandonAudioFocusRequest(focus)
+      if (chiming == 0) audio.abandonAudioFocusRequest(focus)
     }
   }
 
@@ -115,6 +146,57 @@ class NavVoice(
     internal val VOICES = listOf(Locale("en", "AU"), Locale.UK, Locale.ENGLISH)
     const val SAID = "said: "
     const val NOT_SAID = "not said (another app has the audio): "
+    const val CHIMED = "chimed: over the limit"
+    const val NOT_CHIMED = "not chimed (another app has the audio)"
+
+    const val CHIME_RATE = 22_050
+    private const val BEEP_MS = 110
+    private const val GAP_MS = 70
+    private const val FADE_MS = 8
+
+    /** Two short beeps, the second higher, faded in and out so they don't click. */
+    fun chimeSamples(rate: Int = CHIME_RATE): ShortArray {
+      val beep = rate * BEEP_MS / 1000
+      val gap = rate * GAP_MS / 1000
+      val fade = rate * FADE_MS / 1000
+      val out = ShortArray(beep * 2 + gap)
+      for ((start, hz) in listOf(0 to 880.0, beep + gap to 1175.0)) {
+        for (i in 0 until beep) {
+          val envelope = minOf(1.0, i.toDouble() / fade, (beep - 1 - i).toDouble() / fade)
+          out[start + i] = (Math.sin(2 * Math.PI * hz * i / rate) * envelope * 0.6 * Short.MAX_VALUE).toInt().toShort()
+        }
+      }
+      return out
+    }
+
+    val CHIME_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+      .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+      .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+      .build()
+
+    private fun playOnAudioTrack(samples: ShortArray, done: () -> Unit) {
+      val track = AudioTrack.Builder()
+        .setAudioAttributes(CHIME_ATTRIBUTES)
+        .setAudioFormat(
+          AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(CHIME_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
+        )
+        .setBufferSizeInBytes(samples.size * 2)
+        .setTransferMode(AudioTrack.MODE_STATIC)
+        .build()
+      track.write(samples, 0, samples.size)
+      track.notificationMarkerPosition = samples.size
+      track.setPlaybackPositionUpdateListener(
+        object : AudioTrack.OnPlaybackPositionUpdateListener {
+          override fun onMarkerReached(t: AudioTrack) {
+            t.release()
+            done()
+          }
+          override fun onPeriodicNotification(t: AudioTrack) {}
+        },
+        Handler(Looper.getMainLooper()),
+      )
+      track.play()
+    }
 
     val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
       .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)

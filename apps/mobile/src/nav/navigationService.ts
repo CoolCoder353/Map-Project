@@ -4,7 +4,7 @@ import { type Route, RouteSchema } from '@wayfinder/shared/schemas';
 import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
-import { speak as say, stopSpeaking } from './voice';
+import { chime, speak as say, stopSpeaking } from './voice';
 import { AppState } from 'react-native';
 import { api } from '../lib/api';
 import { timerHold } from '../lib/keepTimers';
@@ -79,6 +79,8 @@ export interface NavSnapshot {
   rerouting: boolean;
   error: string | null;
   muted: boolean;
+  /** Chime on going over the limit while following directions, on the phone and in the car (Settings; on unless switched off). */
+  limitChime: boolean;
   position: LngLat | null;
   headingDeg: number | null;
   /** Speed from the last fix, metres a second, or null where the phone didn't say. */
@@ -125,6 +127,7 @@ export interface NavigationService {
   /** Forgets the trip that last ended, once its summary has been seen. */
   dismissEnded(): void;
   setMuted(muted: boolean): void;
+  setLimitChime(on: boolean): void;
   /**
    * Leave an explore route's detour: the fastest way from here to the destination, dropping the
    * detour points still ahead. Nothing happens on any other trip, or before the first fix.
@@ -143,6 +146,8 @@ const TIMERS_FOR_TRIP = 'trip';
 const REROUTE_FAILED = 'Couldn’t get a new route. Keep heading to the destination; trying again shortly.';
 /** Where the voice being muted is kept, so it stays as it was left trip to trip and across restarts. */
 const MUTED_KEY = 'wf.voiceMuted';
+/** Where the over-the-limit chime being on is kept. */
+const LIMIT_CHIME_KEY = 'wf.limitChime';
 
 const IDLE: NavSnapshot = {
   active: false,
@@ -152,6 +157,7 @@ const IDLE: NavSnapshot = {
   rerouting: false,
   error: null,
   muted: false,
+  limitChime: true,
   position: null,
   headingDeg: null,
   speedMps: null,
@@ -274,8 +280,9 @@ export function createNavigationService(): NavigationService {
     listeners.forEach((l) => l());
   };
   /** No trip, with the voice as it was left. */
-  const idle = (): NavSnapshot => ({ ...IDLE, muted: snap.muted });
+  const idle = (): NavSnapshot => ({ ...IDLE, muted: snap.muted, limitChime: snap.limitChime });
   let mutedChosen = false;
+  let chimeChosen = false;
   void (async () => {
     try {
       // Muted before this was read (in the car, say): that choice stands.
@@ -283,7 +290,17 @@ export function createNavigationService(): NavigationService {
     } catch {
       // Unreadable storage: the voice starts on.
     }
+    try {
+      if ((await SecureStore.getItemAsync(LIMIT_CHIME_KEY)) === 'off' && !chimeChosen) set({ limitChime: false });
+    } catch {
+      // Unreadable storage: the chime stays on.
+    }
   })();
+  const setLimitChime = (on: boolean) => {
+    chimeChosen = true;
+    set({ limitChime: on });
+    quietly(() => SecureStore.setItemAsync(LIMIT_CHIME_KEY, on ? 'on' : 'off'));
+  };
   const setMuted = (muted: boolean) => {
     mutedChosen = true;
     set({ muted });
@@ -293,6 +310,11 @@ export function createNavigationService(): NavigationService {
   const speak = (text: string) => {
     if (snap.muted) return;
     quietly(() => stopSpeaking());
+    quietly(() => say(text));
+  };
+  /** Said after whatever is being said, not over it: a warning shouldn't cut off the turn it came with. */
+  const speakAfter = (text: string) => {
+    if (snap.muted) return;
     quietly(() => say(text));
   };
 
@@ -366,6 +388,9 @@ export function createNavigationService(): NavigationService {
   function handleEvents(events: NavEvent[]) {
     for (const e of events) {
       if (e.type === 'announce') speak(e.text);
+      if (e.type === 'warn') speakAfter(e.text);
+      // Muted means quiet: no chime either.
+      if (e.type === 'overLimit' && snap.limitChime && !snap.muted) quietly(() => chime());
       if (e.type === 'arrived') {
         speak('You have arrived');
         if (!simulated) void syncQueue().catch(() => undefined);
@@ -655,6 +680,7 @@ export function createNavigationService(): NavigationService {
     dismissEnded,
     handleFix,
     setMuted,
+    setLimitChime,
     skipDetour,
     getSnapshot: () => snap,
     subscribe(listener) {

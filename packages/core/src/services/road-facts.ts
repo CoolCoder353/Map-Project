@@ -1,17 +1,21 @@
 import OpeningHours from 'opening_hours';
 import {
   type BBox,
+  type HazardKind,
+  type MappedHazard,
   type MappedSignal,
   type Mode,
   type Route,
   type RouteSignal,
   type SignalKind,
   type SurveyedSign,
+  type WayHazard,
   type WayLanes,
   applyWayLimitRules,
   bboxOf,
   cumulativeM,
   directionAt,
+  hazardsAlongRoute,
   mainRoadEstimates,
   markTurnsAtLights,
   signalsAlongRoute,
@@ -49,9 +53,46 @@ export interface RoadFacts {
   lanes: Map<number, WayLanes>;
   /** Surveyed speed limit signs near the routes (driving only), for stretches the map has no limit for. */
   speedSigns: SurveyedSign[];
+  /** What to warn drivers of at points near the routes (driving only): crossings, humps, fords, cameras. */
+  hazards: MappedHazard[];
+  /** What to warn drivers of along the routes' roads (driving only): fords, floodways, one-lane bridges, advised curves. */
+  wayHazards: Map<number, WayHazard[]>;
 }
 
-export const NO_ROAD_FACTS: RoadFacts = { signals: [], rules: new Map(), speeds: new Map(), timings: NO_TIMINGS, lanes: new Map(), speedSigns: [] };
+export const NO_ROAD_FACTS: RoadFacts = {
+  signals: [],
+  rules: new Map(),
+  speeds: new Map(),
+  timings: NO_TIMINGS,
+  lanes: new Map(),
+  speedSigns: [],
+  hazards: [],
+  wayHazards: new Map(),
+};
+
+/** What to warn drivers of at points inside a box. */
+export async function hazardsIn(db: DbClient, box: BBox, limit = 50_000): Promise<MappedHazard[]> {
+  const r = await db.query<{ id: string; lon: number; lat: number; kind: HazardKind; bearing: number | null }>(
+    `SELECT id, lon, lat, kind, bearing FROM road_hazards WHERE point(lon, lat) <@ box(point($1, $2), point($3, $4)) LIMIT $5`,
+    [box[0], box[1], box[2], box[3], limit],
+  );
+  return r.rows.map((x) => ({ id: x.id, lon: x.lon, lat: x.lat, kind: x.kind, bearing: x.bearing === null ? null : Number(x.bearing) }));
+}
+
+/** What to warn drivers of along these ways. */
+export async function wayHazardsOf(db: DbClient, wayIds: readonly number[]): Promise<Map<number, WayHazard[]>> {
+  if (wayIds.length === 0) return new Map();
+  const r = await db.query<{ way_id: string; kind: HazardKind; kmh: number | null }>(
+    'SELECT way_id::text, kind, kmh FROM way_hazards WHERE way_id = ANY($1::bigint[]) ORDER BY way_id, kind',
+    [wayIds.map(String)],
+  );
+  const out = new Map<number, WayHazard[]>();
+  for (const x of r.rows) {
+    const id = Number(x.way_id);
+    out.set(id, [...(out.get(id) ?? []), { kind: x.kind, kmh: x.kmh === null ? null : Number(x.kmh) }]);
+  }
+  return out;
+}
 
 /** The surveyed speed limit signs inside a box. */
 export async function speedSignsIn(db: DbClient, box: BBox, limit = 50_000): Promise<SurveyedSign[]> {
@@ -89,7 +130,7 @@ export async function loadRoadFacts(db: DbClient, paths: readonly GhPath[], mode
   if (coords.length === 0) return NO_ROAD_FACTS;
   const ways = wayIdsOf(paths);
   const box = bboxOf(coords, 30);
-  const [signals, rules, speeds, timings, lanes, speedSigns] = await Promise.all([
+  const [signals, rules, speeds, timings, lanes, speedSigns, hazards, wayHazards] = await Promise.all([
     // Lights are for driving: on foot they're crossings, which a walk's time already allows for.
     mode === 'car' ? signalsIn(db, box) : Promise.resolve([]),
     ways.length
@@ -104,8 +145,10 @@ export async function loadRoadFacts(db: DbClient, paths: readonly GhPath[], mode
     mode === 'car' ? lightTimingsIn(db, box, now, coords[0]!) : Promise.resolve(NO_TIMINGS),
     mode === 'car' ? lanesOf(db, ways) : Promise.resolve(new Map<number, WayLanes>()),
     mode === 'car' ? speedSignsIn(db, box) : Promise.resolve([]),
+    mode === 'car' ? hazardsIn(db, box) : Promise.resolve([]),
+    mode === 'car' ? wayHazardsOf(db, ways) : Promise.resolve(new Map<number, WayHazard[]>()),
   ]);
-  return { signals, rules, speeds, timings, lanes, speedSigns };
+  return { signals, rules, speeds, timings, lanes, speedSigns, hazards, wayHazards };
 }
 
 const parsedConditions = new Map<string, OpeningHours | null>();
@@ -169,7 +212,7 @@ export function conditionalLimitNow(tag: string, timeZone: string, now: Date): n
  * Finish a route with what the database knows about its roads: lights (driving only) and turns made
  * at them, the lanes for each turn where they're mapped, signposted limits apart from estimated ones, school zones in force and roads whose limit
  * is on electronic signs, the time the drive takes going by trips actually made, and how long each
- * set of lights usually holds a car going this way at this time.
+ * set of lights usually holds a car going this way at this time, and what to warn a driver of on the way.
  */
 export function finishRoute(route: Route, path: GhPath, facts: RoadFacts, now: Date): Route {
   const coords = path.points.coordinates;
@@ -221,6 +264,13 @@ export function finishRoute(route: Route, path: GhPath, facts: RoadFacts, now: D
     signals,
   });
   const slow = usuallySlow(time, path.time / 1000);
+  // What to warn of along the way; a curve only where it's advised below the limit there.
+  const limitAt = (index: number) =>
+    [...speedLimits, ...estimatedSpeedLimits].find((r) => r.from <= index && index < r.to)?.kmh ?? null;
+  const hazards =
+    route.mode === 'car'
+      ? hazardsAlongRoute({ coords, points: facts.hazards, wayRuns: ways, wayHazards: (id) => facts.wayHazards.get(id) ?? [], skipSegment: offTheGround, limitAt })
+      : [];
   return {
     ...route,
     durationS: time.totalS,
@@ -229,6 +279,7 @@ export function finishRoute(route: Route, path: GhPath, facts: RoadFacts, now: D
     ...(estimatedSpeedLimits.length ? { estimatedSpeedLimits } : {}),
     ...(signals.length ? { trafficSignals: signals } : {}),
     ...(slow ? { usuallySlow: true } : {}),
+    ...(hazards.length ? { hazards } : {}),
   };
 }
 

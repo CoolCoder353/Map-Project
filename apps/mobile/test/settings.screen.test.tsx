@@ -350,6 +350,17 @@ it('turns voice directions off and on', async () => {
   setMuted.mockRestore();
 });
 
+it('turns the over-the-limit chime off, on to begin with', async () => {
+  const { navigation } = jest.requireActual<typeof import('../src/nav/navigationService')>('../src/nav/navigationService');
+  const setLimitChime = jest.spyOn(navigation, 'setLimitChime');
+  await renderSettings();
+  const chime = await screen.findByRole('switch', { name: 'Chime when over the limit' });
+  expect(chime.props.value).toBe(true);
+  await fireEvent(chime, 'valueChange', false);
+  expect(setLimitChime).toHaveBeenCalledWith(false);
+  setLimitChime.mockRestore();
+});
+
 // Light or dark maps, whatever the phone is set to (P58).
 it('chooses light or dark colours for the app and its maps', async () => {
   const { Appearance } = jest.requireActual<typeof import('react-native')>('react-native');

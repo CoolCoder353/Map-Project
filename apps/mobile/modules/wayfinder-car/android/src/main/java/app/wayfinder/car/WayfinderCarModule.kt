@@ -29,6 +29,8 @@ class WayfinderCarModule : Module() {
     // there is nothing to speak with, so a request then is dropped rather than crashing.
     Function("speak") { text: String -> if (appContext.reactContext != null) voiceLazy.value.speak(text) }
     Function("stopSpeaking") { if (voiceLazy.isInitialized()) voiceLazy.value.stop() }
+    // Going over the limit, where the driver has the chime on (Settings).
+    Function("chime") { if (appContext.reactContext != null) voiceLazy.value.chime() }
 
     // The phone's positions for a trip, as onPhoneFix events that keep coming with the phone locked
     // (see PhoneLocation). False when they can't start.

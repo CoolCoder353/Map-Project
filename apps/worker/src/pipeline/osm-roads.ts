@@ -1,11 +1,14 @@
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
-import type { SignalKind } from '@wayfinder/shared';
+import type { HazardKind, SignalKind } from '@wayfinder/shared';
 import { type Db, withTransaction } from '@wayfinder/core';
 import type { BoundaryIndex } from './boundaries.js';
 import { type GeoJsonFeature, representativePoint } from './osm-places.js';
 
-/** What osmium keeps for road facts: traffic lights, and ways with limits a graph can't hold. */
+/**
+ * What osmium keeps for road facts: traffic lights, ways with limits a graph can't hold, lanes, and
+ * what to warn drivers of (crossings, humps, fords, floodways, bridges, advised curves, cameras).
+ */
 export const OSMIUM_ROAD_FILTERS = [
   'n/highway=traffic_signals',
   'n/crossing=traffic_signals',
@@ -15,6 +18,16 @@ export const OSMIUM_ROAD_FILTERS = [
   'w/turn:lanes',
   'w/turn:lanes:forward',
   'w/turn:lanes:backward',
+  'n/railway=level_crossing',
+  'n/traffic_calming',
+  'n/ford',
+  'w/ford',
+  'n/hazard=flooding',
+  'w/flood_prone',
+  'w/bridge',
+  'w/maxspeed:advisory',
+  'n/highway=speed_camera',
+  'n/enforcement',
 ];
 
 export interface SignalRecord {
@@ -38,6 +51,23 @@ export interface WayLanesRecord {
   forward: string | null;
   backward: string | null;
   coords: Array<[number, number]>;
+}
+
+export interface HazardPointRecord {
+  /** The OSM node, e.g. "n123". */
+  id: string;
+  lon: number;
+  lat: number;
+  kind: HazardKind;
+  /** Which way a camera faces traffic, degrees clockwise from north, where tagged. */
+  bearing: number | null;
+}
+
+export interface WayHazardRecord {
+  wayId: number;
+  kind: HazardKind;
+  /** A curve's advised speed. */
+  kmh: number | null;
 }
 
 const str = (tags: GeoJsonFeature['properties'], k: string) => (typeof tags[k] === 'string' ? (tags[k] as string) : undefined);
@@ -113,21 +143,79 @@ export function featureToWayLanes(f: GeoJsonFeature): WayLanesRecord | null {
   return { wayId, forward, backward, coords };
 }
 
+/** Humps and bumps a car slows for; islands, chicanes and rumble strips it steers round or over. */
+const HUMPS = new Set(['yes', 'bump', 'hump', 'table', 'cushion']);
+const COMPASS: Record<string, number> = { N: 0, NNE: 22.5, NE: 45, ENE: 67.5, E: 90, ESE: 112.5, SE: 135, SSE: 157.5, S: 180, SSW: 202.5, SW: 225, WSW: 247.5, W: 270, WNW: 292.5, NW: 315, NNW: 337.5 };
+
+/** A node's `direction` as degrees, or null when untagged or along a way ("forward"), which a lone point can't say. */
+function bearingOf(direction: string | undefined): number | null {
+  if (!direction) return null;
+  const d = direction.trim().toUpperCase();
+  if (d in COMPASS) return COMPASS[d]!;
+  const n = Number(d);
+  return d !== '' && Number.isFinite(n) ? ((n % 360) + 360) % 360 : null;
+}
+
+const enforces = (t: GeoJsonFeature['properties'], what: string) => (str(t, 'enforcement') ?? '').split(';').map((v) => v.trim()).includes(what);
+
+/** Something to warn drivers of at a point (a crossing, hump, ford or camera), or null. */
+export function featureToHazardPoint(f: GeoJsonFeature): HazardPointRecord | null {
+  const id = osmId(f, 'n');
+  if (id === null || f.geometry?.type !== 'Point') return null;
+  const [lon, lat] = f.geometry.coordinates as [number, number];
+  const t = f.properties;
+  let kind: HazardKind | null = null;
+  if (str(t, 'railway') === 'level_crossing') kind = 'level_crossing';
+  else if (HUMPS.has(str(t, 'traffic_calming') ?? '')) kind = 'speed_bump';
+  else if (str(t, 'ford') === 'yes') kind = 'ford';
+  else if (str(t, 'hazard') === 'flooding') kind = 'floodway';
+  else if (enforces(t, 'traffic_signals')) kind = 'red_light_camera';
+  else if (str(t, 'highway') === 'speed_camera' || enforces(t, 'maxspeed')) kind = 'speed_camera';
+  if (!kind) return null;
+  const camera = kind === 'speed_camera' || kind === 'red_light_camera';
+  return { id: `n${id}`, lon, lat, kind, bearing: camera ? bearingOf(str(t, 'direction')) : null };
+}
+
+/** Roads a car drives on, for bridges: not paths, tracks for walkers or railways. */
+const ROADS = new Set([
+  'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'service', 'track', 'living_street',
+  'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link',
+]);
+
+/** What to warn drivers of along a whole way: a ford or floodway, a one-lane bridge, a curve with an advised speed. */
+export function featureToWayHazards(f: GeoJsonFeature): WayHazardRecord[] {
+  const wayId = osmId(f, 'w');
+  if (wayId === null) return [];
+  const t = f.properties;
+  if (!str(t, 'highway')) return [];
+  const out: WayHazardRecord[] = [];
+  if (str(t, 'ford') === 'yes') out.push({ wayId, kind: 'ford', kmh: null });
+  if (str(t, 'flood_prone') === 'yes') out.push({ wayId, kind: 'floodway', kmh: null });
+  const bridge = str(t, 'bridge');
+  if (bridge && bridge !== 'no' && ROADS.has(str(t, 'highway')!) && str(t, 'lanes') === '1' && oneWay(t) === null) {
+    out.push({ wayId, kind: 'one_lane_bridge', kmh: null });
+  }
+  const advisory = Number.parseInt(str(t, 'maxspeed:advisory') ?? '', 10);
+  if (advisory > 0 && advisory <= 130) out.push({ wayId, kind: 'curve', kmh: advisory });
+  return out;
+}
+
 const BATCH = 5000;
 
 /** The tables a road facts import replaces together. */
-const TABLES = ['traffic_signals', 'way_speed_rules', 'way_lanes'] as const;
+const TABLES = ['traffic_signals', 'way_speed_rules', 'way_lanes', 'road_hazards', 'way_hazards'] as const;
 
 /**
  * Load an `osmium export -f geojsonseq` file of the road filters into staging tables, then swap them
- * in for `traffic_signals`, `way_speed_rules` and `way_lanes` together. Returns how many of each were imported.
+ * in for `traffic_signals`, `way_speed_rules`, `way_lanes`, `road_hazards` and `way_hazards` together.
+ * Returns how many of each were imported.
  */
 export async function importRoadFacts(
   db: Db,
   path: string,
   log: (m: string) => void = () => undefined,
   boundaries: BoundaryIndex | null = null,
-): Promise<{ signals: number; rules: number; lanes: number }> {
+): Promise<{ signals: number; rules: number; lanes: number; hazards: number; wayHazards: number }> {
   for (const table of TABLES) {
     await db.query(`DROP TABLE IF EXISTS ${table}_staging`);
     await db.query(`CREATE TABLE ${table}_staging (LIKE ${table} INCLUDING ALL)`);
@@ -136,7 +224,9 @@ export async function importRoadFacts(
   let signals: SignalRecord[] = [];
   let rules: WayRuleRecord[] = [];
   let lanes: WayLanesRecord[] = [];
-  const counts = { signals: 0, rules: 0, lanes: 0 };
+  let hazards: HazardPointRecord[] = [];
+  let wayHazards: WayHazardRecord[] = [];
+  const counts = { signals: 0, rules: 0, lanes: 0, hazards: 0, wayHazards: 0 };
   const flush = async () => {
     if (signals.length) {
       await db.query(
@@ -170,6 +260,24 @@ export async function importRoadFacts(
       counts.lanes += lanes.length;
       lanes = [];
     }
+    if (hazards.length) {
+      await db.query(
+        `INSERT INTO road_hazards_staging (id, lon, lat, kind, bearing)
+         SELECT * FROM unnest($1::text[], $2::float8[], $3::float8[], $4::text[], $5::real[]) ON CONFLICT DO NOTHING`,
+        [hazards.map((h) => h.id), hazards.map((h) => h.lon), hazards.map((h) => h.lat), hazards.map((h) => h.kind), hazards.map((h) => h.bearing)],
+      );
+      counts.hazards += hazards.length;
+      hazards = [];
+    }
+    if (wayHazards.length) {
+      await db.query(
+        `INSERT INTO way_hazards_staging (way_id, kind, kmh)
+         SELECT * FROM unnest($1::bigint[], $2::text[], $3::smallint[]) ON CONFLICT DO NOTHING`,
+        [wayHazards.map((h) => String(h.wayId)), wayHazards.map((h) => h.kind), wayHazards.map((h) => h.kmh)],
+      );
+      counts.wayHazards += wayHazards.length;
+      wayHazards = [];
+    }
   };
 
   const rl = createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity });
@@ -189,7 +297,10 @@ export async function importRoadFacts(
     if (rule) rules.push(rule);
     const wayLanes = featureToWayLanes(f);
     if (wayLanes) lanes.push(wayLanes);
-    if (signals.length + rules.length + lanes.length >= BATCH) await flush();
+    const hazard = featureToHazardPoint(f);
+    if (hazard) hazards.push(hazard);
+    wayHazards.push(...featureToWayHazards(f));
+    if (signals.length + rules.length + lanes.length + hazards.length + wayHazards.length >= BATCH) await flush();
   }
   await flush();
 
@@ -200,11 +311,15 @@ export async function importRoadFacts(
       // LIKE … INCLUDING ALL names its copies after the staging table; give them the usual names.
       await tx.query(`ALTER INDEX IF EXISTS ${table}_staging_pkey RENAME TO ${table}_pkey`);
     }
-    const point = await tx.query<{ indexname: string }>(
-      "SELECT indexname FROM pg_indexes WHERE tablename = 'traffic_signals' AND indexname <> 'traffic_signals_pkey'",
-    );
-    for (const r of point.rows) await tx.query(`ALTER INDEX ${r.indexname} RENAME TO traffic_signals_point_idx`);
+    // The point indexes keep their usual names, for the lookups routes make.
+    for (const table of ['traffic_signals', 'road_hazards']) {
+      const point = await tx.query<{ indexname: string }>('SELECT indexname FROM pg_indexes WHERE tablename = $1 AND indexname <> $2', [table, `${table}_pkey`]);
+      for (const r of point.rows) await tx.query(`ALTER INDEX ${r.indexname} RENAME TO ${table}_point_idx`);
+    }
   });
-  log(`road facts import complete: ${counts.signals} traffic lights, ${counts.rules} roads with limit rules, ${counts.lanes} roads with lanes`);
+  log(
+    `road facts import complete: ${counts.signals} traffic lights, ${counts.rules} roads with limit rules, ${counts.lanes} roads with lanes, ` +
+      `${counts.hazards} hazards at points and ${counts.wayHazards} along roads`,
+  );
   return counts;
 }

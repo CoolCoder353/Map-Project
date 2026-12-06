@@ -593,12 +593,12 @@ describe('report limits', () => {
 
 describe('carReportMessage', () => {
   it('stamps the time in the phone’s own time zone, and names it', () => {
-    const msg = carReportMessage({ active: false, route: null, destinationName: null, state: null, rerouting: false, error: null, muted: false, position: null, headingDeg: null, speedMps: null, travelled: [], simulated: false, ended: null }, new Date('2026-10-06T09:04:22Z'), 'Australia/Perth');
+    const msg = carReportMessage({ active: false, route: null, destinationName: null, state: null, rerouting: false, error: null, muted: false, limitChime: false, position: null, headingDeg: null, speedMps: null, travelled: [], simulated: false, ended: null }, new Date('2026-10-06T09:04:22Z'), 'Australia/Perth');
     expect(msg).toContain('6 Oct 2026, 5:04:22 pm AWST');
   });
 
   it('says what was shown before the first position and while finding a new route', () => {
-    const msg = carReportMessage({ active: true, route: route({ kind: 'fastest' }), destinationName: null, state: null, rerouting: true, error: 'Still finding where you are.', muted: false, position: null, headingDeg: null, speedMps: null, travelled: [], simulated: false, ended: null }, new Date('2026-10-06T09:04:22Z'), 'Australia/Brisbane');
+    const msg = carReportMessage({ active: true, route: route({ kind: 'fastest' }), destinationName: null, state: null, rerouting: true, error: 'Still finding where you are.', muted: false, limitChime: false, position: null, headingDeg: null, speedMps: null, travelled: [], simulated: false, ended: null }, new Date('2026-10-06T09:04:22Z'), 'Australia/Brisbane');
     expect(msg).toContain('6 Oct 2026, 7:04:22 pm AEST');
     expect(msg).toContain('Trip: fastest route, waiting for the first position, finding a new route.');
     expect(msg).toContain('Speed limit shown: none. Speed: unknown.');
