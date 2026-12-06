@@ -7,6 +7,8 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
   graphhopper:
+    # Holds a multi-GB Java heap; on a workstation, start it only when needed.
+    restart: "no"
     ports:
       - "127.0.0.1:8989:8989"
   db:
