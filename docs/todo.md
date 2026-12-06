@@ -5,6 +5,60 @@ picked then are done (see verification.md). Each has what users see today, where
 the code, and a rough size. Line numbers are as of that date. Take an item
 off this list when it ships, and record it in [verification.md](verification.md).
 
+## Next update: driving and navigation
+
+Picked on 2026-12-06 from a look at what other navigation apps offer drivers (Waze, Google Maps,
+Magic Earth). All five use map data the server already builds, unless an item says otherwise.
+Warnings are spoken and shown on the phone and in the car alike.
+
+### Warnings about the road ahead
+
+- **Today:** directions say nothing about level crossings, speed bumps, fords and floodways,
+  one-lane bridges or curves with an advisory speed. Waze warns about crossings, bumps and sharp
+  curves.
+- **Where:** extract them in the map refresh beside traffic lights (`osm-roads.ts`:
+  `railway=level_crossing`, `traffic_calming`, `ford`, `flood_prone`, one-lane bridges,
+  `maxspeed:advisory`), attach them to routes in `road-facts.ts` as lights are, and announce them
+  from `packages/nav/src/engine.ts`.
+- **Size:** medium. Server, phone, car.
+
+### "Limit drops to 60 ahead", and a chime when over
+
+- **Today:** the speed only turns red once you're over the limit; nothing warns that the limit is
+  about to drop, and nothing is heard.
+- **Where:** routes already carry `speedLimits`; the warning goes in the nav engine, the chime
+  (with a switch in Settings, off by default) beside `overLimit` in `src/car/navModel.ts`.
+- **Size:** small. Phone, car.
+
+### Speed and red-light cameras
+
+- **Today:** none are shown or warned about.
+- **Where:** start with the cameras OpenStreetMap maps (`highway=speed_camera`, `enforcement`
+  relations), extracted with item one. Queensland publishes its camera sites too (the mobile list on
+  data.qld.gov.au, CC BY 4.0, quarterly); importing it is an outside download, so it needs the
+  owner's OK first, as the speed sign survey did.
+- **Size:** small with OSM alone, medium with Queensland's list. Server, phone, car.
+
+### Add a stop during a trip
+
+- **Today:** a trip that has started can't take a stop: the car can search, but only to start a new
+  trip. Google Maps on Android Auto has "Add stop", listing petrol, food or coffee along the route
+  with the minutes each adds.
+- **Where:** a search along the remaining route ranked by added time (place categories and via
+  points exist), a car list from `NavigationScreen.kt`, and the running session in
+  `src/nav/navigationService.ts` taking the new stop.
+- **Size:** medium. Server, phone, car.
+
+### Keep directions going in tunnels
+
+- **Today:** unknown. GPS drops out in Clem7, Legacy Way and AirportlinkM7; drive one first to see
+  what Wayfinder does there.
+- **Where:** routes know which stretches are tunnels (GraphHopper's `road_environment`, already
+  read in `road-facts.ts`); with no fix inside one, carry the position along the route at the last
+  speed until fixes return. Brisbane's tunnels also have Bluetooth beacons, which Google Maps
+  uses; that is a larger, separate step.
+- **Size:** medium. Phone, car.
+
 ## First run of the device harness on a phone (start here for any Android Auto check)
 
 - **Today:** `pnpm device` (development.md, "Device harness") is built, tested and documented, the
