@@ -180,6 +180,17 @@ routes; nothing user-facing shows them.
   goes over the limit shown (by 3 km/h), once each time until back under it; the phone plays a
   short chime for it (`NavVoice.chime`, navigation audio, so it sounds in the car too), unless
   switched off in Settings or the voice is muted.
+- **Through tunnels** (`estimate` in `packages/nav/src/engine.ts`): driving routes carry their
+  `tunnels`. In a tunnel, or within 150 m before one (the signal often goes at the approach), 3 s
+  with no fix is the GPS gone: each second the navigation service asks the engine, which carries the
+  position on along the route from the last fix at the speed then (the route's own speed there
+  where the fix gave none), no further than the tunnel's end. Turns inside are said, the map and
+  the car's map follow, the time left counts down, and Navigate says "No GPS in the tunnel.
+  Following the route." Nothing estimated is recorded as driven, and no over-the-limit chime comes
+  from an assumed speed. While carried on, fixes less sure than 50 m (phone towers guessing, often
+  hundreds of metres out) are left aside, so they don't take the trip off its route; the first sure
+  fix takes over, matched from the last real one, wherever the car turns out to be. A car whose
+  own position keeps coming in the tunnel (some estimate it themselves) is simply followed.
 - **Adding a stop** (`packages/core/src/services/stops.ts`, `POST /api/routes/stops`): during a
   drive, Add a stop on the phone's Navigate screen or in the car lists places of a kind (petrol, EV
   charging, food, coffee, toilets; `STOP_KIND_TYPES` in `packages/shared/src/stops.ts`) near the

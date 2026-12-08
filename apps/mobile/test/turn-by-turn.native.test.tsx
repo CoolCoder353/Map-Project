@@ -59,6 +59,10 @@ jest.mock('@wayfinder/nav', () => ({
     tick() {
       return this.state;
     }
+    // No tunnel to carry anything on through.
+    estimate() {
+      return null;
+    }
   },
 }));
 

@@ -711,9 +711,17 @@ export function createNavigationService(): NavigationService {
     if (simulated) return;
     // Standing still, the phone sends no fixes (one a second or every 5 m): a wait at the lights still
     // counts on. (A test drive is fed a fix every second, so needs none.)
+    // In a tunnel the GPS goes: the engine carries the position on along the route, and the
+    // directions, map and time left with it, until fixes come again.
     ticker = setInterval(() => {
       const nav = session;
       if (!nav || !snap.state) return;
+      const carried = nav.estimate(Date.now());
+      if (carried) {
+        set({ position: carried.at, headingDeg: carried.headingDeg, state: carried.state, travelled: withTravelled(snap.travelled, carried.at) });
+        handleEvents(carried.events);
+        return;
+      }
       const state = nav.tick(Date.now());
       if (state !== snap.state) set({ state });
     }, 1000);

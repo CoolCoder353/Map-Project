@@ -113,6 +113,12 @@ export const RouteSchema = z.object({
       }),
     )
     .optional(),
+  /**
+   * The stretches in a tunnel (driving only), from geometry point `from` to `to`. GPS goes there,
+   * so the app carries the position on along the route at the speed it was going. Absent from older
+   * servers.
+   */
+  tunnels: z.array(z.object({ from: z.number().int().nonnegative(), to: z.number().int().nonnegative() })).optional(),
 });
 export type Route = z.infer<typeof RouteSchema>;
 

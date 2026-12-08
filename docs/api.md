@@ -97,6 +97,9 @@ Newer servers add, each left out where empty:
   `utcOffsetS` turns the phone's clock into the lights' local time. Apps draw the lights red or
   green from these (`lightsAhead` in `packages/shared/src/light-timing.ts`), using the cycle only
   for lights under 45 s away.
+- `tunnels` (driving only): `{ from, to }`, the stretches of geometry points in a tunnel, from
+  GraphHopper's `road_environment` (a tunnel in several ways is one). The app carries its position
+  on along these when the GPS goes (see architecture.md, "Through tunnels").
 - Instruction `lanes` (driving only): where the road leading to a turn has its lanes mapped
   (OSM `turn:lanes`), `[{ directions, valid }]` left to right: each lane's arrows (`sharpLeft`,
   `left`, `slightLeft`, `straight`, `slightRight`, `right`, `sharpRight`, `uTurn`) and whether it is

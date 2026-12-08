@@ -375,6 +375,16 @@ it('goes back once on End, though the trip then reads as ended', async () => {
   expect(fake.router.back).toHaveBeenCalledTimes(1);
 });
 
+it('says when the position is carried on through a tunnel, and not once the GPS is back', async () => {
+  mockNav.state = { status: 'navigating', nextInstruction: { sign: -7, text: 'Keep left towards Airport' }, distanceToNextManeuverM: 300, remainingDurationS: 600, remainingDistanceM: 5400, speedLimitKmh: 80, positionEstimated: true };
+  const view = await render(<Navigate />);
+  expect(screen.getByText('No GPS in the tunnel. Following the route.')).toBeOnTheScreen();
+  expect(screen.getByText('Keep left towards Airport')).toBeOnTheScreen();
+  mockNav.state = { ...(mockNav.state as object), positionEstimated: undefined };
+  await view.rerender(<Navigate />);
+  expect(screen.queryByText('No GPS in the tunnel. Following the route.')).toBeNull();
+});
+
 describe('adding a stop', () => {
   const driving = { status: 'navigating', nextInstruction: { sign: 0, text: 'Continue' }, distanceToNextManeuverM: 900, remainingDurationS: 600, remainingDistanceM: 5400, speedLimitKmh: null };
   const option = (id: string, name: string, addedS: number, aheadM: number) => ({

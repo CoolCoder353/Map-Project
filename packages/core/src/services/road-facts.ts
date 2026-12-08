@@ -271,6 +271,7 @@ export function finishRoute(route: Route, path: GhPath, facts: RoadFacts, now: D
     route.mode === 'car'
       ? hazardsAlongRoute({ coords, points: facts.hazards, wayRuns: ways, wayHazards: (id) => facts.wayHazards.get(id) ?? [], skipSegment: offTheGround, limitAt })
       : [];
+  const tunnels = route.mode === 'car' ? tunnelRuns(environment) : [];
   return {
     ...route,
     durationS: time.totalS,
@@ -280,7 +281,23 @@ export function finishRoute(route: Route, path: GhPath, facts: RoadFacts, now: D
     ...(signals.length ? { trafficSignals: signals } : {}),
     ...(slow ? { usuallySlow: true } : {}),
     ...(hazards.length ? { hazards } : {}),
+    ...(tunnels.length ? { tunnels } : {}),
   };
+}
+
+/**
+ * The stretches of a route in a tunnel, from GraphHopper's `road_environment`, as geometry point
+ * runs; tunnels one after another (a tunnel in several ways) are one.
+ */
+export function tunnelRuns(environment: ReadonlyArray<[number, number, string]>): Array<{ from: number; to: number }> {
+  const runs: Array<{ from: number; to: number }> = [];
+  for (const [from, to, env] of [...environment].sort((a, b) => a[0] - b[0])) {
+    if (env !== 'tunnel' || to <= from) continue;
+    const last = runs.at(-1);
+    if (last && from <= last.to) last.to = Math.max(last.to, to);
+    else runs.push({ from, to });
+  }
+  return runs;
 }
 
 /** Finish several routes from one load of road facts. */

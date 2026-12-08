@@ -8,21 +8,13 @@ off this list when it ships, and record it in [verification.md](verification.md)
 ## Next update: driving and navigation
 
 Picked on 2026-12-06 from a look at what other navigation apps offer drivers (Waze, Google Maps,
-Magic Earth). All use map data the server already builds, unless an item says otherwise. Warnings
-about the road ahead and "limit drops ahead", with one over-the-limit chime (2026-12-06), and
-Queensland's mobile speed camera sites (2026-12-07) and adding a stop during a trip (2026-12-07) are
-built (see verification.md); what's left is below. Fixed and red-light camera positions aren't published by Queensland as open data, so those
-come from OpenStreetMap alone.
-
-### Keep directions going in tunnels
-
-- **Today:** unknown. GPS drops out in Clem7, Legacy Way and AirportlinkM7; drive one first to see
-  what Wayfinder does there.
-- **Where:** routes know which stretches are tunnels (GraphHopper's `road_environment`, already
-  read in `road-facts.ts`); with no fix inside one, carry the position along the route at the last
-  speed until fixes return. Brisbane's tunnels also have Bluetooth beacons, which Google Maps
-  uses; that is a larger, separate step.
-- **Size:** medium. Phone, car.
+Magic Earth). All of it is built (see verification.md): warnings about the road ahead and "limit
+drops ahead" with one over-the-limit chime (2026-12-06), Queensland's mobile speed camera sites and
+adding a stop during a trip (2026-12-07), and keeping directions going in tunnels (2026-12-08). Each
+still needs checking on a drive. Fixed and red-light camera positions aren't published by Queensland
+as open data, so those come from OpenStreetMap alone. Brisbane's tunnels also have Bluetooth
+beacons, which Google Maps uses to place you inside them; using them would be a larger, separate
+step.
 
 ## First run of the device harness on a phone (start here for any Android Auto check)
 

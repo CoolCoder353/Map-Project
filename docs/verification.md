@@ -268,6 +268,16 @@ Checked by Jest with the map and the phone's services faked; these need a phone 
 
 ## Open / manual
 
+- **Directions through tunnels (2026-12-08; not deployed, not in an APK yet).**
+  Checked by tests only, on a made-up tunnel. Needs the server deployed (routes carry `tunnels`;
+  GraphHopper already gives `road_environment`), no refresh. To check on a drive through Clem7,
+  Legacy Way or AirportlinkM7: "No GPS in the tunnel. Following the route." soon after the portal,
+  the arrow moving on along the tunnel on the phone and the car, a split inside said in time (the
+  Airport and Toombul exits in AirportlinkM7), and the position right again within a few seconds of
+  coming out. Worth noting how far ahead or behind the estimate was at the exit, and whether the
+  car's own position kept coming inside (then nothing was estimated). Brisbane's tunnel beacons
+  aren't used.
+
 - **Adding a stop during a trip (2026-12-07; not deployed, not in an APK yet).**
   Checked by tests only, with a made-up road and places; no migration or refresh needed. To check
   on a device: on a drive, the pin-and-plus button on Navigate, then Petrol, lists stations ahead

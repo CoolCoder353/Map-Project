@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type LngLat, destination } from '@wayfinder/shared';
-import { conditionalLimitNow, finishRoute, NO_ROAD_FACTS, type RoadFacts } from '../src/services/road-facts.js';
+import { conditionalLimitNow, finishRoute, NO_ROAD_FACTS, type RoadFacts, tunnelRuns } from '../src/services/road-facts.js';
 import { toRoute } from '../src/services/routing.js';
 import { straightPath } from './helpers/fakes.js';
 
@@ -129,6 +129,18 @@ describe('finishing a route with what the map knows about its roads', () => {
     expect(finishRoute(route(path), path, facts({ hazards }), brisbane('12:00')).hazards).toEqual([{ index: 5, kind: 'speed_camera' }]);
     expect(finishRoute(route(path, 'foot'), path, facts({ hazards, wayHazards }), brisbane('12:00')).hazards).toBeUndefined();
     expect(finishRoute(route(path), path, NO_ROAD_FACTS, brisbane('12:00')).hazards).toBeUndefined();
+  });
+
+  it('says where a driving route is in a tunnel, a tunnel in several ways as one', () => {
+    const path = base();
+    path.details!.road_environment = [[0, 2, 'road'], [2, 4, 'tunnel'], [4, 6, 'tunnel'], [6, 7, 'bridge'], [7, 9, 'tunnel'], [9, 10, 'road']];
+    expect(finishRoute(route(path), path, NO_ROAD_FACTS, brisbane('12:00')).tunnels).toEqual([{ from: 2, to: 6 }, { from: 7, to: 9 }]);
+    // Walking, or with none on the way, there are none to say.
+    expect(finishRoute(route(path, 'foot'), path, NO_ROAD_FACTS, brisbane('12:00')).tunnels).toBeUndefined();
+    path.details!.road_environment = [[0, 10, 'road']];
+    expect(finishRoute(route(path), path, NO_ROAD_FACTS, brisbane('12:00')).tunnels).toBeUndefined();
+    // Out of order, or an empty stretch.
+    expect(tunnelRuns([[5, 8, 'tunnel'], [1, 3, 'tunnel'], [3, 5, 'tunnel'], [9, 9, 'tunnel']])).toEqual([{ from: 1, to: 8 }]);
   });
 
   it('takes the time trips really take, and says when that’s usually slow', () => {

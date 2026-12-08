@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type LngLat, type Route, destination, lineLengthM } from '@wayfinder/shared';
-import { NavigationSession, type NavEvent, simulateFixes } from '../src/engine.js';
+import { type LngLat, type Route, destination, haversineM, lineLengthM } from '@wayfinder/shared';
+import { NavigationSession, type NavEvent, TUNNEL_SILENT_MS, simulateFixes } from '../src/engine.js';
 
 const start: LngLat = [149.1, -35.3];
 const corner = destination(start, 90, 1000);
@@ -402,5 +402,116 @@ describe('warnings about the road ahead', () => {
     // No limit known, nothing to be over.
     const none = new NavigationSession(straight());
     expect(none.update({ ts: 0, lon: start[0], lat: start[1], speedMps: 40 }).events).toEqual([]);
+  });
+});
+
+describe('through a tunnel with no GPS', () => {
+  // 3 km east, a point every 100 m, in a tunnel from 1 km to 2 km with a split inside it at 1.5 km.
+  const west: LngLat = [153.02, -27.45];
+  const geometry = Array.from({ length: 31 }, (_, i) => destination(west, 90, i * 100));
+  const tunnelRoute = (over: Partial<Route> = {}): Route => ({
+    id: 'tunnel',
+    kind: 'fastest',
+    mode: 'car',
+    distanceM: 3000,
+    durationS: 150,
+    extraDurationS: 0,
+    geometry,
+    viaPoints: [],
+    novelty: { totalKm: 3, newKm: 0, noveltyPct: 0 },
+    instructions: [
+      { sign: 0, text: 'Continue onto Clem Jones Tunnel', streetName: 'Clem Jones Tunnel', distanceM: 1500, durationS: 75, interval: [0, 15] },
+      { sign: -7, text: 'Keep left towards Airport', streetName: 'Clem Jones Tunnel', distanceM: 1500, durationS: 75, interval: [15, 30] },
+      { sign: 4, text: 'Arrive at destination', streetName: '', distanceM: 0, durationS: 0, interval: [30, 30] },
+    ],
+    speedLimits: [{ from: 0, to: 30, kmh: 60 }],
+    tunnels: [{ from: 10, to: 20 }],
+    ...over,
+  });
+  const T = 1_800_000_000_000;
+  /** A fix [m] along the route at [ts], [offM] north of it. */
+  const at = (m: number, ts: number, speedMps: number | null = 20, accuracyM = 5, offM = 0) => {
+    const [lon, lat] = destination(destination(west, 90, m), 0, offM);
+    return { ts, lon, lat, speedMps, accuracyM };
+  };
+  /** Drives up to [m] at 20 m/s, the last fix at T. */
+  const driveTo = (s: NavigationSession, m: number) => {
+    for (let x = 0; x <= m; x += 50) s.update(at(x, T - ((m - x) / 20) * 1000));
+  };
+
+  it('carries on along the route at the speed going in, saying the turns inside, as far as the end', () => {
+    const s = new NavigationSession(tunnelRoute());
+    driveTo(s, 950);
+    expect(s.estimate(T + TUNNEL_SILENT_MS - 1)).toBeNull();
+    const first = s.estimate(T + TUNNEL_SILENT_MS)!;
+    expect(first.state.progressM).toBeCloseTo(1010, -1);
+    expect(first.state.positionEstimated).toBe(true);
+    expect(first.headingDeg).toBeCloseTo(90, 0);
+    expect(haversineM(first.at, destination(west, 90, 1010))).toBeLessThan(2);
+    const events: NavEvent[] = [];
+    for (let t = T + 4000; t <= T + 60_000; t += 1000) events.push(...(s.estimate(t)?.events ?? []));
+    expect(events.filter((e) => e.type === 'announce').map((e) => (e as { thresholdM: number }).thresholdM)).toEqual([200, 40]);
+    // No speed is known in there: no chime, though the 20 m/s going in is 72 in a 60.
+    expect(events.some((e) => e.type === 'overLimit' || e.type === 'offRoute')).toBe(false);
+    expect(s.snapshot.progressM).toBeCloseTo(2000, 0);
+    expect(s.snapshot.remainingDistanceM).toBeCloseTo(1000, 0);
+    // Waiting at the end, nothing more to carry on.
+    expect(s.estimate(T + 61_000)).toBeNull();
+  });
+
+  it('takes the GPS back where it picks up, behind the estimate or ahead of it', () => {
+    const s = new NavigationSession(tunnelRoute());
+    driveTo(s, 950);
+    s.estimate(T + 60_000);
+    const behind = s.update(at(1800, T + 61_000));
+    expect(behind.state).toMatchObject({ status: 'navigating', progressM: expect.closeTo(1800, -1) });
+    expect(behind.state.positionEstimated).toBeUndefined();
+    const s2 = new NavigationSession(tunnelRoute());
+    driveTo(s2, 950);
+    s2.estimate(T + 40_000);
+    expect(s2.update(at(2300, T + 61_000)).state.progressM).toBeCloseTo(2300, -1);
+  });
+
+  it('pays no heed to phone towers guessing while it carries on', () => {
+    const s = new NavigationSession(tunnelRoute());
+    driveTo(s, 950);
+    s.estimate(T + 5000);
+    const events: NavEvent[] = [];
+    for (let i = 0; i < 5; i++) events.push(...s.update(at(1100, T + 6000 + i * 1000, null, 400, 300)).events);
+    expect(events).toEqual([]);
+    expect(s.snapshot).toMatchObject({ status: 'navigating', positionEstimated: true });
+    // A sure fix is the GPS back, off the route or on it.
+    for (let i = 0; i < 3; i++) events.push(...s.update(at(1100, T + 12_000 + i * 1000, 20, 5, 300)).events);
+    expect(events.some((e) => e.type === 'offRoute')).toBe(true);
+  });
+
+  it('starts from just before a tunnel, where the signal often goes', () => {
+    const s = new NavigationSession(tunnelRoute());
+    driveTo(s, 900);
+    expect(s.estimate(T + 5000)!.state.progressM).toBeCloseTo(1000, -1);
+    const far = new NavigationSession(tunnelRoute());
+    driveTo(far, 800);
+    expect(far.estimate(T + 5000)).toBeNull();
+  });
+
+  it('goes at the route’s own speed where the fixes gave none, and not at all standing still', () => {
+    const s = new NavigationSession(tunnelRoute());
+    for (let x = 0; x <= 1000; x += 50) s.update(at(x, T - ((1000 - x) / 20) * 1000, null));
+    // The route takes 75 s over the first 1.5 km: 20 m/s.
+    expect(s.estimate(T + 10_000)!.state.progressM).toBeCloseTo(1200, -1);
+    const stopped = new NavigationSession(tunnelRoute());
+    driveTo(stopped, 950);
+    stopped.update(at(950, T + 1000, 0));
+    expect(stopped.estimate(T + 10_000)).toBeNull();
+  });
+
+  it('carries nothing on with no tunnel, walking, or before the first fix', () => {
+    const none = new NavigationSession(tunnelRoute({ tunnels: undefined }));
+    driveTo(none, 950);
+    expect(none.estimate(T + 10_000)).toBeNull();
+    const walking = new NavigationSession(tunnelRoute({ mode: 'foot' }));
+    driveTo(walking, 950);
+    expect(walking.estimate(T + 10_000)).toBeNull();
+    expect(new NavigationSession(tunnelRoute()).estimate(T)).toBeNull();
   });
 });

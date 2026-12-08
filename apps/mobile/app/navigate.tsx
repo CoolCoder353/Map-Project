@@ -254,6 +254,8 @@ export default function Navigate() {
       ) : null}
       {nav.rerouting ? <Notice tone="warning">Finding a new route…</Notice> : null}
       {s?.status === 'offRoute' && !nav.rerouting ? <Notice tone="warning">Off route</Notice> : null}
+      {/* The GPS gone in a tunnel: where you're shown is carried on along the route, not a fix. */}
+      {s?.positionEstimated && s.status === 'navigating' ? <Notice tone="info">No GPS in the tunnel. Following the route.</Notice> : null}
       {nav.error ? <Notice tone="error">{nav.error}</Notice> : null}
       {canSkipDetour ? (
         <View style={{ paddingHorizontal: space[4], paddingTop: space[2] }}>

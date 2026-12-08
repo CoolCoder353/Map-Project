@@ -49,6 +49,8 @@ const mockResults: Array<{ state: object; events: object[] } | Error> = [];
 /** What the engine says between fixes; null leaves the state as it was. */
 let mockTick: object | null = null;
 const mockTicks: number[] = [];
+/** What the engine carries on with in a tunnel; null when there's no GPS gap to cover. */
+let mockEstimate: object | null = null;
 jest.mock('@wayfinder/nav', () => ({
   NavigationSession: class {
     mode: string;
@@ -71,6 +73,9 @@ jest.mock('@wayfinder/nav', () => ({
     tick(now: number) {
       mockTicks.push(now);
       return mockTick ?? { status: 'navigating' };
+    }
+    estimate() {
+      return mockEstimate;
     }
   },
 }));
@@ -545,6 +550,37 @@ it('asks the engine every second between fixes, so a wait at the lights counts o
     expect(mockTicks.length).toBe(asked);
   } finally {
     mockTick = null;
+    jest.useRealTimers();
+  }
+});
+
+it('carries the position on through a tunnel, saying the turns there, and records none of it', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  try {
+    navigation.start(route({ id: 'r1' }));
+    await waitFor(() => expect(mockOnFix).not.toBeNull());
+    mockOnFix!(fix(153, -27.4, 1000));
+    await waitFor(() => expect(mockAppend).toHaveBeenCalledTimes(1));
+    mockTicks.length = 0;
+    mockEstimate = {
+      state: { status: 'navigating', positionEstimated: true, progressM: 1200 },
+      events: [{ type: 'announce', text: 'Keep left towards Airport' }],
+      at: [153.01, -27.4],
+      headingDeg: 85,
+    };
+    jest.advanceTimersByTime(1000);
+    expect(navigation.getSnapshot()).toMatchObject({ position: [153.01, -27.4], headingDeg: 85, state: { positionEstimated: true } });
+    expect(navigation.getSnapshot().travelled.at(-1)).toEqual([153.01, -27.4]);
+    expect(Speech.speak).toHaveBeenCalledWith('Keep left towards Airport', expect.anything());
+    // The estimate stands in for the wait at the lights, and isn't driving to record.
+    expect(mockTicks).toEqual([]);
+    expect(mockAppend).toHaveBeenCalledTimes(1);
+    // Nothing to carry on: the lights' count, as before.
+    mockEstimate = null;
+    jest.advanceTimersByTime(1000);
+    expect(mockTicks).toHaveLength(1);
+  } finally {
+    mockEstimate = null;
     jest.useRealTimers();
   }
 });

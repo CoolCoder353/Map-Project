@@ -70,6 +70,8 @@ export interface NavState {
   hazardAhead: { kind: HazardKind; kmh: number | null; distanceM: number } | null;
   /** The signposted limit drops ahead, once it's close enough to have been warned of. */
   limitAhead: { kmh: number; distanceM: number } | null;
+  /** In a tunnel with no GPS: where you are is carried on along the route at the speed going in, not a fix. */
+  positionEstimated?: boolean;
 }
 
 /** Over the limit by this much, so GPS wobble at the limit isn't; the phone and the car's speed readouts agree. */
@@ -93,6 +95,19 @@ const WAITING_AT_LIGHTS_M = 60;
  */
 const SILENT_MS = 3000;
 const SLOWING_MPS = 7;
+
+/**
+ * In a tunnel, or just before one, this long without a fix is the GPS gone: the position is carried
+ * on along the route from the last fix, at the speed then, as far as the tunnel's end.
+ */
+export const TUNNEL_SILENT_MS = 3000;
+/** The signal often goes before the portal: a tunnel this close ahead of the last fix counts. */
+export const TUNNEL_APPROACH_M = 150;
+/**
+ * While carried through a tunnel, a fix less sure of itself than this is a guess from phone towers
+ * (often hundreds of metres out), not the GPS back: following it would take you off the route.
+ */
+export const TUNNEL_ROUGH_M = 50;
 
 export class NavigationSession {
   readonly mode: Mode;
@@ -123,6 +138,10 @@ export class NavigationSession {
   private warned = new Set<string>();
   /** Over the limit, as of the last fix: the chime is once each time it's gone over. */
   private overLimit = false;
+  /** Where the route is in a tunnel, by how far along it. */
+  private tunnelsAt: Array<{ from: number; to: number }> = [];
+  /** The last fix followed on the route, how far along it and how fast: where a tunnel's estimate starts. */
+  private anchor: { ts: number; progressM: number; speedMps: number | null } | null = null;
   private lastSegment = 0;
   private lastProgress = 0;
   private offRouteCount = 0;
@@ -206,8 +225,12 @@ export class NavigationSession {
             : [];
         })
       : [];
+    this.tunnelsAt = car
+      ? (route.tunnels ?? []).map((t) => ({ from: this.cum[Math.min(t.from, this.cum.length - 1)]!, to: this.cum[Math.min(t.to, this.cum.length - 1)]! }))
+      : [];
     this.stoppedSince = null;
     this.lastFix = null;
+    this.anchor = null;
     this.announced = new Set();
     this.lastSegment = 0;
     this.lastProgress = 0;
@@ -338,6 +361,47 @@ export class NavigationSession {
     return this.lightsAt.filter((m) => m > progressM + 5 && m < turnM - AT_LIGHTS_BEFORE_M).length;
   }
 
+  /**
+   * In a tunnel with no fix for TUNNEL_SILENT_MS: the position carried on along the route from the
+   * last fix at the speed then (or the route's own speed there, where the fix gave none), no further
+   * than the tunnel's end, so directions, the time left and the map go on. Null when there's
+   * nothing to carry on: not in or near a tunnel, standing still, or already at the end of it.
+   * Called every second or so between fixes, like [tick].
+   */
+  estimate(nowMs: number): { state: NavState; events: NavEvent[]; at: LngLat; headingDeg: number } | null {
+    const a = this.anchor;
+    if (this.mode !== 'car' || this.state.status !== 'navigating' || !a || nowMs - a.ts < TUNNEL_SILENT_MS) return null;
+    const tunnel = this.tunnelsAt.find((t) => a.progressM >= t.from - TUNNEL_APPROACH_M && a.progressM < t.to);
+    if (!tunnel) return null;
+    const speed = a.speedMps !== null && Number.isFinite(a.speedMps) ? a.speedMps : this.routeSpeedAt(a.progressM);
+    if (speed <= STOPPED_MPS) return null;
+    const progress = Math.min(tunnel.to, a.progressM + (speed * (nowMs - a.ts)) / 1000);
+    if (this.state.positionEstimated && progress - this.state.progressM < 1) return null;
+    const { at, headingDeg } = this.pointAt(progress);
+    const result = this.follow({ ts: nowMs, lon: at[0], lat: at[1], accuracyM: 0, speedMps: null }, true);
+    return { ...result, at, headingDeg };
+  }
+
+  /** The route's own speed where [progress] is, from its instruction's time: for a fix that gave none. */
+  private routeSpeedAt(progress: number): number {
+    const i = this.route.instructions.findIndex((_, j) => this.instructionStart[j]! <= progress && progress < this.instructionEnd[j]!);
+    const ins = this.route.instructions[i];
+    const lengthM = i >= 0 ? this.instructionEnd[i]! - this.instructionStart[i]! : 0;
+    return ins && ins.durationS > 0 ? lengthM / ins.durationS : 0;
+  }
+
+  /** The point [progress] metres along the route, and which way the route goes there. */
+  private pointAt(progress: number): { at: LngLat; headingDeg: number } {
+    const g = this.route.geometry;
+    let i = 0;
+    while (i < g.length - 2 && this.cum[i + 1]! <= progress) i++;
+    const a = g[i]!;
+    const b = g[i + 1]!;
+    const len = this.cum[i + 1]! - this.cum[i]!;
+    const t = len > 0 ? Math.min(1, Math.max(0, (progress - this.cum[i]!) / len)) : 0;
+    return { at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], headingDeg: bearingDeg(a, b) };
+  }
+
   /** Find the best segment for p, preferring forward progress near the last match. */
   private snap(p: LngLat): { segment: number; point: LngLat; distanceM: number; progressM: number } {
     const g = this.route.geometry;
@@ -365,6 +429,13 @@ export class NavigationSession {
   }
 
   update(fix: NavFix): { state: NavState; events: NavEvent[] } {
+    // Carried through a tunnel, a rough fix is phone towers guessing, not the GPS back.
+    if (this.state.positionEstimated && (fix.accuracyM ?? 0) > TUNNEL_ROUGH_M) return { state: this.state, events: [] };
+    return this.follow(fix, false);
+  }
+
+  /** Follows [fix]; [estimated] is one carried through a tunnel, which moves nothing a real fix starts from. */
+  private follow(fix: NavFix, estimated: boolean): { state: NavState; events: NavEvent[] } {
     const events: NavEvent[] = [];
     if (this.state.status === 'arrived') return { state: this.state, events };
     const p: LngLat = [fix.lon, fix.lat];
@@ -386,9 +457,14 @@ export class NavigationSession {
 
     if (this.state.status === 'offRoute') events.push({ type: 'backOnRoute' });
     this.offRouteCount = 0;
-    this.lastSegment = snap.segment;
-    this.lastProgress = Math.max(this.lastProgress - 30, snap.progressM);
     const progress = snap.progressM;
+    // An estimate isn't where the GPS will pick up again (the car may be behind or ahead of it), so
+    // the next real fix is matched from the last real one.
+    if (!estimated) {
+      this.lastSegment = snap.segment;
+      this.lastProgress = Math.max(this.lastProgress - 30, snap.progressM);
+      this.anchor = { ts: fix.ts, progressM: progress, speedMps: fix.speedMps ?? null };
+    }
 
     // Vias
     this.viaProgress.forEach((vp, i) => {
@@ -454,7 +530,8 @@ export class NavigationSession {
     const limit = status === 'arrived' ? { kmh: null, estimated: false } : this.speedLimitOn(snap.segment);
     const driving = status !== 'arrived' && this.mode === 'car';
     const ahead = driving ? this.warnings(progress, fix.speedMps, events) : { hazardAhead: null, limitAhead: null };
-    if (driving) this.overLimitEvent(fix, limit, events);
+    // No speed is known in a tunnel, only assumed: no chime for it.
+    if (driving && !estimated) this.overLimitEvent(fix, limit, events);
     this.state = {
       status,
       snapped: snap.point,
@@ -469,8 +546,9 @@ export class NavigationSession {
       speedLimitKmh: limit.kmh,
       speedLimitEstimated: limit.estimated,
       lightsAhead: driving ? lightsAhead(this.route, this.cum, progress, fix.ts) : [],
-      lightWait: driving ? this.waitAtLights(fix, progress) : null,
+      lightWait: driving && !estimated ? this.waitAtLights(fix, progress) : null,
       ...ahead,
+      ...(estimated ? { positionEstimated: true } : {}),
     };
     return { state: this.state, events };
   }
