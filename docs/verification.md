@@ -268,9 +268,9 @@ Checked by Jest with the map and the phone's services faked; these need a phone 
 
 ## Open / manual
 
-- **Directions through tunnels (2026-12-08; not deployed, not in an APK yet).**
-  Checked by tests only, on a made-up tunnel. Needs the server deployed (routes carry `tunnels`;
-  GraphHopper already gives `road_environment`), no refresh. To check on a drive through Clem7,
+- **Directions through tunnels (2026-12-08; deployed 2026-12-08, app 0.8.0 on internal testing).**
+  Checked by tests, and on the live server, read-only: routes through Clem7 and AirportlinkM7 carry
+  tunnel stretches of 4.8 km and 2.8 km. Not yet seen on a drive. To check on a drive through Clem7,
   Legacy Way or AirportlinkM7: "No GPS in the tunnel. Following the route." soon after the portal,
   the arrow moving on along the tunnel on the phone and the car, a split inside said in time (the
   Airport and Toombul exits in AirportlinkM7), and the position right again within a few seconds of
@@ -278,15 +278,17 @@ Checked by Jest with the map and the phone's services faked; these need a phone 
   car's own position kept coming inside (then nothing was estimated). Brisbane's tunnel beacons
   aren't used.
 
-- **Adding a stop during a trip (2026-12-07; not deployed, not in an APK yet).**
-  Checked by tests only, with a made-up road and places; no migration or refresh needed. To check
+- **Adding a stop during a trip (2026-12-07; deployed 2026-12-08, app 0.8.0 on internal testing).**
+  Checked by tests, and on the live server, read-only: from Cleveland to Capalaba it lists six petrol
+  stations (0–1 min added) and four cafes in 36–87 ms. Not yet seen on a phone or in a car. To check
   on a device: on a drive, the pin-and-plus button on Navigate, then Petrol, lists stations ahead
   with "+N min" that roughly match the arrival time going up once one is chosen; "Stop added" is
   said, the route goes by it, a missed turn after keeps it, and arriving there says its name. In the
   car: Add stop on the directions, a kind, a place, then back on the directions going by it. Worth
   timing on the small server: the request routes the trip nine times, at once.
 
-- **Queensland's mobile speed camera sites (2026-12-07; not deployed, not in an APK yet).**
+- **Queensland's mobile speed camera sites (2026-12-07; deployed 2026-12-08 with 3,020 of 3,122 sites
+  found on 36,806 roads, app 0.8.0 on internal testing).**
   Checked by tests, and against the real lists: on 2026-12-07 they held 3,068 active mobile sites
   and 54 active trailer sites (another 609 parked, left out), each a road and a suburb with no
   position. Of the 3,122, 2,987 have a street of that name in that suburb in the live server's
@@ -298,7 +300,7 @@ Checked by Jest with the map and the phone's services faked; these need a phone 
   turns onto, say, Gympie Road in Kedron, with nothing said. The credit is in the map's credits and
   on `/privacy`.
 
-- **Warnings about the road ahead, "limit drops ahead" and one over-the-limit chime (2026-12-06; not deployed, not in an APK yet).**
+- **Warnings about the road ahead, "limit drops ahead" and one over-the-limit chime (2026-12-06; deployed 2026-12-08 with 39,526 roads and 18,950 points to warn of, app 0.8.0 on internal testing).**
   Checked by tests only, with made-up routes and tags. Needs migration 015 and a places refresh
   (the road facts step) before any route has `hazards`; until then routes are as before and only
   "limit drops ahead" and the chime work. The car's own beep (C69) is gone: the chime now comes
