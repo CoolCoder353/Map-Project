@@ -269,6 +269,13 @@ Checked by Jest with the map and the phone's services faked; these need a phone 
 
 ## Open / manual
 
+- **The driving map gliding evenly from fix to fix (2026-12-12; app only, 0.8.1 on internal testing).**
+  Checked by tests (`map-canvas.native.test.tsx`, `FollowPaceTest`, `SceneLayoutTest`), and the
+  0.8.1 build opens on the emulator to the live server's sign-in. Not yet seen on a drive. To check:
+  on Navigate and on the car's driving screen, the map moves on at an even speed with no stop-start
+  at each fix, the phone's dot stays still in the middle of the map until it is dragged (then it is
+  on the map again, and Re-centre brings it back to the middle), and zooming in the car still works.
+
 - **Directions through tunnels (2026-12-08; deployed 2026-12-08, app 0.8.0 on internal testing).**
   Checked by tests, and on the live server, read-only: routes through Clem7 and AirportlinkM7 carry
   tunnel stretches of 4.8 km and 2.8 km. Not yet seen on a drive. To check on a drive through Clem7,
