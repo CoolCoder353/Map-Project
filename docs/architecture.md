@@ -391,7 +391,11 @@ It ends with the trip (Done, or the car session closing).
 
 **The map while driving.** The car's position is a view fixed where the camera keeps the car
 (`SceneLayout.followPoint`), not a dot on the map, so it stays still while the map glides under it
-from fix to fix. Beside it, the speed limit as Australian signs show it (on the route only) and the
+from fix to fix. Each glide runs at an even speed and lasts as long as the fixes are apart (about a
+second, kept between 0.3 and 1.5 s; `SceneLayout.glideMs`, `FollowPace`), so the map is still
+moving when the next fix comes; a redraw with the car where it was doesn't start the glide again.
+The phone's Navigate map does the same (`MapCanvas`'s `glideMs`), with your position held still at
+the middle of the map while it follows you. Beside it, the speed limit as Australian signs show it (on the route only) and the
 car's speed, red when over (`CarOverlays.kt`), and above them what's ahead to watch for, once
 warned of (`AheadView`). The road driven so far is drawn too: the coordinator
 keeps it (`TripTrail`), since after a reroute the route line starts where the car is. On car API

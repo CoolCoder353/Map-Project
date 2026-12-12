@@ -210,7 +210,7 @@ and adaptive quality gaps, in
 - [ ] Launch to Home in under 10 s and content (search, Discover, route preview) in under 10 s; every button answers within 2 s (DR-1 to DR-3)
 - [ ] Maneuver icons and the map's route colours are legible in day and night on the DHU (VD-1)
 - [ ] Start a trip on the phone, then connect the car: the driving screen's map draws (it was black until End; 2026-10-06 report)
-- [ ] Driving: the position marker stays put while the map glides under it; the speed-limit sign and the speed show bottom left of the map, the speed red when over the limit
+- [ ] Driving: the map moves at an even speed with no lurch at each fix, and the position marker stays put while the map glides under it; the speed-limit sign and the speed show bottom left of the map, the speed red when over the limit
 - [ ] Driving: + and − zoom the followed map; dragging (pan mode, or touch) stops it following and shows Re-centre, which brings it back
 - [ ] Off route and rerouted: the road driven before the reroute stays on the map, in purple
 - [ ] Roundabout icons show the exit taken (left, straight on, right) for a few real roundabouts
@@ -252,6 +252,7 @@ emulators are enough.
 
 Checked by Jest with the map and the phone's services faked; these need a phone or emulator.
 
+- [ ] Navigate, driving: the map glides on evenly from fix to fix with no stop-start, and your dot stays still in the middle of it until the map is dragged
 - [ ] Navigate, driving: "Arrive 3:42 pm" matches the phone's clock and moves as the time left does; a turn within 150 m after the next shows "Then …" under the turn banner; your speed shows under the limit sign, red once 3 km/h or more over, and not at all on foot
 - [ ] Mute on a trip, end it and start another, then force-stop the app and start one more: still muted each time, and the car's speaker button agrees
 - [ ] Settings, tracking on with location "while using" only: Open app settings, allow all the time, come back: the warning is gone and the recording notification appears without restarting the app

@@ -96,6 +96,14 @@ class SceneLayoutTest {
     assertEquals(500f to 350f, SceneLayout.followPoint(100, 0, 900, 500))
   }
 
+  /** A glide as long as the fixes are apart, within bounds; a second when there was none before. */
+  @Test fun glidesLastAsLongAsTheGapWithinBounds() {
+    assertEquals(SceneLayout.FOLLOW_MS, SceneLayout.glideMs(null))
+    assertEquals(950, SceneLayout.glideMs(950))
+    assertEquals(SceneLayout.FOLLOW_MIN_MS, SceneLayout.glideMs(40))
+    assertEquals(SceneLayout.FOLLOW_MAX_MS, SceneLayout.glideMs(60_000))
+  }
+
   /** Car app quality SA-1: no animation on the car screen, except the map following the car. */
   @Test fun onlyFollowingTheCarMovesSmoothlyEverythingElseJumps() {
     val line = listOf(here, LngLat(153.1, -27.5))

@@ -80,6 +80,25 @@ export const FOLLOW_ZOOM = 16;
 export const NEARBY_ZOOM = 11;
 /** How close "Show my location" goes. */
 export const MINE_ZOOM = 14;
+/**
+ * Following the driver, the map glides from one fix to the next at an even speed, each glide as
+ * long as the fixes are apart (about a second). An eased glide shorter than the gap slowed to a
+ * stop and set off again with every fix: the map lurched once a second. Kept within these bounds:
+ * a first glide, or one after the car stood still (no fixes then), takes [GLIDE_MS].
+ */
+export const GLIDE_MS = 1000;
+export const GLIDE_MIN_MS = 300;
+export const GLIDE_MAX_MS = 1500;
+
+/** How long the glide to a new position takes, given how long ago the last one started (null: none yet). */
+export function glideMs(sinceLastMs: number | null): number {
+  if (sinceLastMs === null || !Number.isFinite(sinceLastMs)) return GLIDE_MS;
+  return Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, Math.round(sinceLastMs)));
+}
+
+/** Navigation's position marker, the size the map draws it: radius 8 and an edge of 3. */
+const POSITION_DOT = 22;
+
 /** What a screen reader says for the map, in place of MapLibre's own English instructions. */
 export const MAP_LABEL = 'Map';
 
@@ -123,9 +142,17 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
   const followLon = followAt?.at[0];
   const followLat = followAt?.at[1];
   const followHeading = followAt?.headingDeg ?? null;
+  // When the last glide started, so the next takes as long as the fixes are apart.
+  const lastGlideAt = useRef<number | null>(null);
   useEffect(() => {
-    if (followLon === undefined || followLat === undefined || !styleUrl) return;
-    camera.current?.easeTo({ center: [followLon, followLat], ...(followHeading != null ? { bearing: followHeading } : {}), duration: 800 });
+    if (followLon === undefined || followLat === undefined || !styleUrl) {
+      lastGlideAt.current = null;
+      return;
+    }
+    const now = Date.now();
+    const duration = glideMs(lastGlideAt.current === null ? null : now - lastGlideAt.current);
+    lastGlideAt.current = now;
+    camera.current?.easeTo({ center: [followLon, followLat], ...(followHeading != null ? { bearing: followHeading } : {}), duration, easing: 'linear' });
   }, [followLon, followLat, followHeading, styleUrl]);
 
   useEffect(() => {
@@ -208,8 +235,12 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
   };
   const markerData: GeoJSON.FeatureCollection = {
     type: 'FeatureCollection',
-    features: markers.map((m) => ({ type: 'Feature', properties: { id: m.id, kind: m.kind, label: m.label ?? '' }, geometry: { type: 'Point', coordinates: m.lngLat } })),
+    // Following, where you are is drawn over the map, fixed where the camera looks (below).
+    features: markers.filter((m) => !(followAt && m.kind === 'position')).map((m) => ({ type: 'Feature', properties: { id: m.id, kind: m.kind, label: m.label ?? '' }, geometry: { type: 'Point', coordinates: m.lngLat } })),
   };
+  // On the map, the marker leapt to each new fix while the camera was still gliding there; held
+  // where the camera looks, it stays still while the map glides under it (as the car's does).
+  const fixedPosition = !!followAt && markers.some((m) => m.kind === 'position');
   // Following starts close up on where the trip starts, so the map is already zoomed in before
   // the first position fix arrives; the country overview is for maps with nothing to follow.
   const start = (routes.find((r) => r.id === selectedRouteId) ?? routes[0])?.geometry[0];
@@ -341,6 +372,25 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       </GeoJSONSource>
       {showUser && canShowUser ? <UserLocation /> : null}
     </Map>
+    {fixedPosition ? (
+      <View
+        testID="following-position"
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: '50%',
+          top: '50%',
+          width: POSITION_DOT,
+          height: POSITION_DOT,
+          marginLeft: -POSITION_DOT / 2,
+          marginTop: -POSITION_DOT / 2,
+          borderRadius: POSITION_DOT / 2,
+          backgroundColor: t.accent,
+          borderWidth: 3,
+          borderColor: t.surface,
+        }}
+      />
+    ) : null}
     {followUser && !following ? (
       <Press
         accessibilityRole="button"

@@ -8,6 +8,7 @@ import android.graphics.Point as ScreenPoint
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import androidx.car.app.CarContext
@@ -54,6 +55,7 @@ class CarMapRenderer(private val carContext: CarContext) : SurfaceCallback, MapS
   private var speed: SpeedView? = null
   private var ahead: AheadView? = null
   private val follow = FollowCamera()
+  private val pace = FollowPace()
   private val pannedListeners = LinkedHashSet<(Boolean) -> Unit>()
 
   override val panned: Boolean get() = follow.panned
@@ -336,24 +338,33 @@ class CarMapRenderer(private val carContext: CarContext) : SurfaceCallback, MapS
     val pad = SceneLayout.padding(surfaceSize.width(), surfaceSize.height(), visible.left, visible.top, visible.right, visible.bottom, speedColumn())
     val (left, top, right, bottom) = pad.toList()
     val spec = SceneLayout.camera(scene, LastPosition.at)
+    // Every move but following the car jumps (SA-1).
     val move = { update: CameraUpdate ->
+      pace.reset()
       val ms = SceneLayout.moveMs(spec)
-      if (ms > 0) m.easeCamera(update, ms) else m.moveCamera(update)
+      if (ms > 0) m.easeCamera(update, ms, false) else m.moveCamera(update)
     }
     when (spec) {
       // Moved away by the driver: left where they put it until Re-centre.
-      is CameraSpec.Follow -> if (!follow.panned) move(
-        CameraUpdateFactory.newCameraPosition(
-          CameraPosition.Builder()
-            .target(spec.target.latLng())
-            .zoom(follow.zoom)
-            .tilt(SceneLayout.tilt(spec))
-            .apply { spec.bearing?.let { bearing(it) } }
-            // Keep the car low in the view so more of the road ahead shows (see SceneLayout.followPoint).
-            .padding(left, top + visible.height() * SceneLayout.FOLLOW_TOP_SHARE, right, bottom)
-            .build(),
-        ),
-      )
+      is CameraSpec.Follow -> if (follow.panned) pace.reset() else {
+        val padTop = top + visible.height() * SceneLayout.FOLLOW_TOP_SHARE
+        val ms = pace.glideMs(listOf(spec.target, spec.bearing, follow.zoom, left, padTop, right, bottom), SystemClock.uptimeMillis()) ?: return
+        // An even speed, not eased: eased, the map slowed to a stop at every fix.
+        m.easeCamera(
+          CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder()
+              .target(spec.target.latLng())
+              .zoom(follow.zoom)
+              .tilt(SceneLayout.tilt(spec))
+              .apply { spec.bearing?.let { bearing(it) } }
+              // Keep the car low in the view so more of the road ahead shows (see SceneLayout.followPoint).
+              .padding(left, padTop, right, bottom)
+              .build(),
+          ),
+          ms,
+          false,
+        )
+      }
       is CameraSpec.Fit -> {
         val distinct = spec.points.distinct()
         if (distinct.size == 1) {

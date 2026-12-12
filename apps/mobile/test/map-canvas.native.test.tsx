@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Location from 'expo-location';
 import { createRef } from 'react';
-import { FOLLOW_ZOOM, MAP_LABEL, MapCanvas, type MapCanvasHandle, MINE_ZOOM, NEARBY_ZOOM, ROUTES_BELOW } from '../src/map/MapCanvas';
+import { FOLLOW_ZOOM, GLIDE_MAX_MS, GLIDE_MIN_MS, GLIDE_MS, glideMs, MAP_LABEL, MapCanvas, type MapCanvasHandle, MINE_ZOOM, NEARBY_ZOOM, ROUTES_BELOW } from '../src/map/MapCanvas';
 import { forgetMapView, lastMapView } from '../src/lib/mapView';
 import { route } from './fakes';
 
@@ -265,13 +265,60 @@ it('follows the position it is given, turned to your direction, until dragged aw
   const view = await render(<MapCanvas followUser follow={{ at: [153.01, -27.47], headingDeg: 80 }} />);
   await screen.findByTestId('native-map');
   expect(mockCameraProps.trackUserLocation).toBeUndefined();
-  expect(mockCamera.easeTo).toHaveBeenLastCalledWith({ center: [153.01, -27.47], bearing: 80, duration: 800 });
+  expect(mockCamera.easeTo).toHaveBeenLastCalledWith({ center: [153.01, -27.47], bearing: 80, duration: GLIDE_MS, easing: 'linear' });
   await act(async () => (mockMapProps.onRegionWillChange as (e: unknown) => void)({ nativeEvent: { userInteraction: true } }));
   mockCamera.easeTo.mockClear();
   await view.rerender(<MapCanvas followUser follow={{ at: [153.02, -27.47], headingDeg: 80 }} />);
   expect(mockCamera.easeTo).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Re-centre' }));
   expect(mockCamera.easeTo).toHaveBeenCalled();
+});
+
+// Eased glides shorter than the gap between fixes stopped and set off again once a second.
+it('glides to each fix at an even speed, as long as the fixes are apart', async () => {
+  let now = 1_000_000;
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+  try {
+    const view = await render(<MapCanvas followUser follow={{ at: [153.01, -27.47], headingDeg: 80 }} />);
+    await screen.findByTestId('native-map');
+    expect(mockCamera.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ duration: GLIDE_MS, easing: 'linear' }));
+    now += 1200;
+    await view.rerender(<MapCanvas followUser follow={{ at: [153.02, -27.47], headingDeg: 82 }} />);
+    expect(mockCamera.easeTo).toHaveBeenLastCalledWith({ center: [153.02, -27.47], bearing: 82, duration: 1200, easing: 'linear' });
+    // The same position again (another navigation update) starts no new glide.
+    mockCamera.easeTo.mockClear();
+    now += 400;
+    await view.rerender(<MapCanvas followUser follow={{ at: [153.02, -27.47], headingDeg: 82 }} />);
+    expect(mockCamera.easeTo).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('keeps each glide within bounds, a second when there was none before', () => {
+  expect(glideMs(null)).toBe(GLIDE_MS);
+  expect(glideMs(Number.NaN)).toBe(GLIDE_MS);
+  expect(glideMs(950)).toBe(950);
+  expect(glideMs(40)).toBe(GLIDE_MIN_MS);
+  expect(glideMs(60_000)).toBe(GLIDE_MAX_MS);
+});
+
+// On the map, the marker leapt to each fix while the camera was still on its way there.
+it('holds your position still where the map looks while following, and puts it back on the map once dragged away', async () => {
+  const markers = [{ id: 'you', lngLat: [153.01, -27.47] as [number, number], kind: 'position' as const }, { id: 'destination', lngLat: [153.1, -27.5] as [number, number], kind: 'end' as const }];
+  await render(<MapCanvas followUser follow={{ at: [153.01, -27.47], headingDeg: 80 }} markers={markers} />);
+  await screen.findByTestId('native-map');
+  expect(screen.getByTestId('following-position')).toBeOnTheScreen();
+  expect(mockSources.markers!.data.features.map((f) => f.properties?.id)).toEqual(['destination']);
+  await act(async () => (mockMapProps.onRegionWillChange as (e: unknown) => void)({ nativeEvent: { userInteraction: true } }));
+  expect(screen.queryByTestId('following-position')).toBeNull();
+  expect(mockSources.markers!.data.features.map((f) => f.properties?.id)).toEqual(['you', 'destination']);
+});
+
+it('draws no fixed position when there is none to show', async () => {
+  await render(<MapCanvas followUser follow={{ at: [153.01, -27.47], headingDeg: 80 }} />);
+  await screen.findByTestId('native-map');
+  expect(screen.queryByTestId('following-position')).toBeNull();
 });
 
 // Routes under place names (P7), the driving style without clutter (P28), and taps on pins and roads.

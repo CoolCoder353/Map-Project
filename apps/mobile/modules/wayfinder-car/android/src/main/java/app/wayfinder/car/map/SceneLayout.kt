@@ -41,8 +41,18 @@ object SceneLayout {
   /** Pins closer than this share of the spread of all of them would overlap: they share one marker (C30). */
   const val PIN_GROUP_SHARE = 0.06
 
-  /** Following the car glides from one fix to the next (about a second apart). */
-  const val FOLLOW_MS = 900
+  /**
+   * Following the car glides from one fix to the next at an even speed, each glide as long as the
+   * fixes are apart (about a second; see [FollowPace]). An eased 900 ms glide slowed to a stop
+   * before each fix and set off again after it: the map lurched once a second. A first glide, or
+   * one after the car stood still (no fixes then), takes [FOLLOW_MS]; others stay within bounds.
+   */
+  const val FOLLOW_MS = 1000
+  const val FOLLOW_MIN_MS = 300
+  const val FOLLOW_MAX_MS = 1500
+
+  /** How long the glide to the car's new position takes, given how long ago the last one started (null: none yet). */
+  fun glideMs(sinceLastMs: Long?): Int = sinceLastMs?.coerceIn(FOLLOW_MIN_MS.toLong(), FOLLOW_MAX_MS.toLong())?.toInt() ?: FOLLOW_MS
 
   /** How much of the visible map sits above the car when following, so more of the road ahead shows. */
   const val FOLLOW_TOP_SHARE = 0.4
